@@ -1,0 +1,74 @@
+# Repository Guidelines
+
+Puffseed for the classic Macintosh is a C game for compact black and white Macs, cross-compiled with Retro68. Read `README.md` first for the controls, the build, the tests and the layout. This file holds what is easy to get wrong.
+
+## Ground rules
+
+- Puffseed is an original game inspired by Glider, and the Mac is Glider's home. Do not copy Glider's code, art, rooms, sounds or text into it.
+- The original game is at `/Users/michael/Development/BreadboardComputer/minimal-computers/puffseed`. Do not change that repository, and do not build in it: copy it first.
+- Never commit or push. Stage the changes, say what is ready, and suggest a commit message that starts with a short imperative line.
+- Never use git worktrees.
+- Say what was only tested in an emulator. It cannot replace the real Classic II, and only a person can judge feel and sound.
+- Report faithfully: if something fails or was skipped, say so.
+
+## Target
+
+- The machine that must be right is a Macintosh Classic II: 68030, 16 MHz, 512x342 in black and white, System 6 and System 7. The Classic II does not start plain System 6.0.8; it needs 6.0.8L.
+- Build for the plain 68000 without a floating point unit (`-m68000 -msoft-float` in `CMakeLists.txt`), so that a Plus, SE or Classic can run it too.
+- Use only Toolbox calls that System 6 has. Retro68's Multiversal Interfaces lack some names (`initMono`, `suspendResumeMessage`, the `LMGet...` accessors); `mac/main.c` defines what it needs. Low-memory globals are read at their addresses, which is why `--param=min-pagesize=0` is among the compiler flags.
+
+## The core
+
+- `core/` must stay portable: no Toolbox, no floating point, no `int` where the size matters (it is 32 bits on both sides, `short` and `long` are used). The tests compile it for this computer.
+- Coordinates are the original's units: a room is 400 wide, rows 16 to 239, columns of 8. Positions are fixed point with 8 fraction bits. Hit boxes use x in half units, as the original did. Only `render.c` knows pixels.
+- The game runs at 30 frames a second, the original at about 41.5. `game.c` converts with `UNITS()`, `FRAMES()` and the constants at its top; read the comment there before adding anything that moves or waits. Objects keep their age in frames of the original, so rules like "every 4th frame" read as in the original.
+- When you change a speed or a duration, run `tests/checks.py timing`. It compares with the original's values.
+- Rooms are data in `core/rooms.c`; its comment lists the rules for rooms. Adding a level must not need new code.
+
+## The picture
+
+- `render.c` restores the areas of the old sprites, draws the new ones and lists what changed. Anything that changes the screen must go through that: the checks `clean_screen`, `clean_game` and `dirty` fail when a pixel is left behind or not reported.
+- A bit of 1 is black. The game is light on dark, so "ink" is white.
+- `core/art.c` and `mac/icon.r` are generated. Change `tools/gen_art.py` and run `make art`. `tools/gen_art.py sheet.png` writes a picture of all graphics to look at.
+- The top 20 rows of the title screen stay free of text: the menu bar covers them on a compact Mac.
+
+## The Mac layer
+
+- Measured on the real Classic II with System 7.5.3: one `CopyBits` of the whole screen takes 5.6 ticks, of 32x32 pixels 0.37 ticks. MAME's Classic II needed 2.5 and 0.11. So never use QuickDraw in a frame, and do not trust MAME's speed; the speed meter (Command-F) on the real machine is the measure.
+- The screen is written directly when it is black and white. The Classic II's screen is at an address that does not fit in 24 bits: with 32-bit addressing on (the low-memory byte `MMU32Bit`) it is written as it is, without it `SwapMMUMode` switches the addressing around each copy. On other screens `CopyBits` copies the changed areas, and that is slow: on the real Classic II under System 7.5.3 it drew 12 of 30 frames, when the first version took that path by mistake. The speed meter shows D or Q for the path in use; the emulator kept 30 frames either way, so only that letter tells.
+- The menu bar is hidden by enlarging the desktop region. The window is hidden and shown again after that, which sends activate events: do not pause the game on those.
+- A key press shorter than a frame is caught by its key-down event (`keys_tapped`); held keys come from `GetKeys`. Keep both.
+- Sound must never stall the game: a sound is queued with `SndDoCommand` and never waited for, and a missing sound or channel is skipped. Do not use `SndPlay` with the game's own channel: on the Plus under System 6.0.8 it stayed silent.
+- The System 7.1 disk for the emulator cannot open a sampled sound channel (`SndNewChannel` returns -204, it is a minimal installation for a Quadra). That is the disk, not the game: sound under System 7 has to be heard on the real machine.
+- In a `MENU` resource the lowest bit of the flags is the first item, not the menu. Quit was disabled once by flags that were off by one, and a disabled item ignores its Command key. The check `menus` reads the resource file for this.
+- Never touch a disk while the player can see the picture move. The preferences are written when a game starts or ends and when the application quits; writing them at each change of the skill stalled the title screen on the real machine, which no emulator showed.
+- A static text in a dialog holds at most 255 characters; Rez cuts the rest off without a warning.
+- The version is in `core/render.h` and three times in `mac/puffseed.r`. The check `version` compares them.
+
+## Sound
+
+- `mac/sounds.r` is generated by `tools/gen_sounds.py` from the original's `src/speech.min64x4`. The phrases there were chosen by ear from many takes and partly joined by hand: never record them again, only decode them.
+- A resource is 128 plus its `PS_SOUND_` number. The numbers are also the priorities, see `play_sound` in `mac/main.c`: phrases and tunes cut in, a mote may replace a puff, a puff waits for everything.
+- Only a person can judge how it sounds.
+
+## Build and test
+
+- `make` builds `build/mac/Puffseed.bin`, `make disks` the floppy images, `make test` the checks and the bot on this computer, `make emu-test` the checks in MAME. `RETRO68` names the toolchain folder.
+- When you fix a bug, first add a check that fails because of it.
+- The bot does not win every game, and any change to the game gives each random seed a different game. A lost game in `make test` is not proof of a bug. Do not just pick another seed: compare `make rates` before and after, over 24 games per difficulty, and change `GAMES` in the `Makefile` only if the rates have not dropped.
+- After changing a room, update its route in `ROUTES` in `tests/playbot.py`.
+- `tests/api.h` lists the fields the tests can read; `tests/core.py` reads the names from that file, one per line.
+- `tools/emu_test.py SETUP --shot SECONDS --hold START:END:KEY` runs one setup; `--sound` records the Mac's sound and prints the seconds that have some. Look at the pictures it writes: a run that ends without an error proves nothing about what was on the screen.
+- Run MAME only through that script or with the same options. Without `SDL_VIDEODRIVER=dummy` it takes over the whole screen of the person at the computer.
+- The key names differ by machine: "Right Arrow" on the Classic II, "Cursor Right" on the Plus; letters are "f  F". The keyboard of the Plus misses taps of 1/60 second by itself.
+- The times in `SETUPS` are when the title is on the screen. A larger application loads longer from a floppy: when the emulator checks fail at the title, look at a picture first.
+- The HFS tools keep the mounted volume in `~/.hcwd`. Do not run two of them, or two `emu_test.py`, at the same time.
+- On a System 6 floppy the script starts the application by giving it the Finder's place and name. Changing the shell name in the boot blocks worked with 6.0.8L on the Classic II but not with 6.0.8 on the Plus.
+- ROM sets and system disks stay outside the repository, in `MAC_EMULATION`. Never add them to it.
+
+## Style
+
+- C with descriptive snake_case names. Python follows PEP 8 with lines of at most 79 characters and uses only the standard library.
+- Markdown has no hard line wraps.
+- Keep licences in order: name the source of anything that is not original in the README's credits, and add the licence texts they require to `LICENSES/`.
+- When the build targets or tests change, update `README.md` too.

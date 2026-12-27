@@ -1,0 +1,847 @@
+#!/usr/bin/env python3
+"""Checks of single features of the game core.
+
+Usage: checks.py [name...], where the names are the keys of CHECKS below.
+Without a name, all of them run.
+
+These are the checks of the original game, which ran it in an emulator
+of the Minimal 64x4. Here the core is a library on this computer, so
+they are exact and take no time.
+"""
+
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import core  # noqa: E402
+from core import Game  # noqa: E402
+
+LEVELS = 5
+V_SIDE, V_PUFF, V_DIVE = 795, -1060, 1104
+
+
+def rooms(level):
+    """Return the numbers of the rooms of a level."""
+    return range(1 if level == 4 else 12)
+
+
+def hold(game, frames, keys=0, **values):
+    """Run frames with values forced before each one, such as grace=43."""
+    for _ in range(frames):
+        for name, value in values.items():
+            game.set(name.upper(), value)
+        game.frame(keys)
+
+
+def check_pause():
+    """The seed must stand still while paused, and move again afterwards."""
+    game = Game(level=0)
+    game.frame(count=10)
+    game.press(core.PAUSE)
+    before = (game.player_x_fixed, game.player_y_fixed)
+    game.frame(count=60)
+    paused = (game.player_x_fixed, game.player_y_fixed)
+    shown = game.message
+    game.press(core.PAUSE)
+    game.frame(count=10)
+    after = (game.player_x_fixed, game.player_y_fixed)
+    passed = before == paused != after and shown == 2 and not game.message
+    return passed, (before, paused, after, shown)
+
+
+def check_escape_quits():
+    """Escape leads to the title, and from there out of the game."""
+    game = Game(level=0)
+    game.frame(count=10)
+    game.press(core.ESCAPE)
+    at_title = (game.mode, game.quit)
+    game.frame(count=10)
+    game.press(core.ESCAPE)
+    return at_title == (core.MODE_TITLE, 0) and game.quit == 1, at_title
+
+
+def check_gameover():
+    """Leave the seed alone until every life is gone, then start again."""
+    game = Game()
+    game.frame(count=10)
+    game.press(core.FIRE)
+    for _ in range(3000):
+        game.frame()
+        if game.mode == core.MODE_WAIT:
+            break
+    over = (game.lives, game.message, game.prompt)
+    game.frame(count=60)
+    game.press(core.FIRE)
+    title = game.mode
+    game.frame(count=10)
+    game.press(core.FIRE)
+    again = (game.mode, game.lives, game.puffs)
+    passed = (over == (0, 3, 1) and title == core.MODE_TITLE
+              and again == (core.MODE_PLAY, 4, 6))
+    return passed, (over, title, again, game.frames)
+
+
+def check_difficulty():
+    """Left and right on the title set the puffs the seed can store."""
+    shown = []
+    for moves, expected in (
+            ((), 6),
+            ((core.LEFT, core.LEFT), 8),
+            ((core.RIGHT, core.RIGHT), 4),
+            ((core.RIGHT, core.LEFT), 6)):
+        game = Game()
+        game.frame(count=5)
+        for move in moves:
+            game.press(move)
+        game.press(core.FIRE)
+        shown.append((expected, game.puffs, game.puffs_max))
+    return all(e == p == m for e, p, m in shown), shown
+
+
+def check_levels():
+    """Winning a level must open the next one, and the last the title."""
+    game = Game(level=0)
+    game.set("LIVES", 2)
+    seen = []
+    for _ in range(4):
+        game.frame(count=5)
+        win(game)
+        game.frame(count=120)  # the plant grows
+        waiting = game.mode
+        game.press(core.FIRE)
+        seen.append((waiting, game.level, game.room_number,
+                     game.motes_needed, game.mote_count, game.lives))
+    win(game)
+    game.frame(count=120)
+    score, best = game.score, game.get("BEST_SCORE", 1)
+    game.press(core.FIRE)
+    expected = [
+        (core.MODE_WAIT, 1, 0, 14, 0, 3),
+        (core.MODE_WAIT, 2, 9, 16, 0, 4),
+        (core.MODE_WAIT, 3, 11, 18, 0, 4),
+        (core.MODE_WAIT, 4, 0, 3, 0, 4),
+    ]
+    passed = (seen == expected and score == best != 0
+              and game.mode == core.MODE_TITLE)
+    return passed, (seen, score, best, game.mode)
+
+
+def win(game):
+    """Give the seed all the light and put it on the bed of its level."""
+    bed_rooms = {0: 3, 1: 11, 2: 3, 3: 0, 4: 0}
+    game.set("MOTE_COUNT", game.motes_needed)
+    game.place(60, 60, bed_rooms[game.level])
+    bed = next(zone for zone in game.zones() if zone[0] == core.ZONE_BED)
+    for _ in range(30):
+        game.place(bed[1] * 2 + 8, bed[3] - 18)
+        game.set("GRACE", 40)
+        game.frame()
+        if game.mode != core.MODE_PLAY:
+            return
+    raise AssertionError("the bed did not take the seed")
+
+
+def check_level_select():
+    """Shift and 8 3 8 on the title, then 1 to 5, must start that level."""
+    bad = []
+    for digit in range(LEVELS):
+        for case, expected in (("held", digit), ("not held", None),
+                               ("released early", None)):
+            game = Game()
+            game.frame(count=5)
+            for step, key in enumerate("838"):
+                shift = core.SHIFT
+                if case == "not held" or (
+                        case == "released early" and step == 2):
+                    shift = 0
+                game.frame(shift, key)
+                game.frame(shift)
+            prompt = game.select_prompt
+            game.frame(0, str(digit + 1))
+            game.frame(0)
+            found = game.level if game.mode == core.MODE_PLAY else None
+            if found != expected or prompt != (expected is not None):
+                bad.append((digit, case, found, prompt))
+            if expected is not None and game.score != 50:
+                bad.append((digit, case, "score", game.score))
+    return not bad, bad
+
+
+def path_length(game, kind, part, frames):
+    """Return how far an object moves in a room per frame."""
+    index = next(i for i, k, _, _ in game.objects() if k == kind)
+    field = "OBJECT_X_FIXED" if part == "x" else "OBJECT_Y_FIXED"
+    moved = 0
+    last = game.get(field, index)
+    for _ in range(frames):
+        game.place(340, 60)
+        hold(game, 1, settle=0, grace=0, dead=0)
+        now = game.get(field, index)
+        moved += abs(now - last)
+        last = now
+    return moved / frames / 256
+
+
+def check_monster_speed():
+    """Beetles, spiders and moths must be a little faster on hard."""
+    paths = {}
+    for name, level, room, kind, part in (
+            ("beetle", 0, 1, core.BEETLE, "x"),
+            ("spider", 0, 11, core.SPIDER, "y"),
+            ("moth", 3, 10, core.MOTH, "x")):
+        for difficulty in (1, 2):
+            game = Game(difficulty, level)
+            game.place(340, 60, room)
+            game.frame(count=20)
+            paths[name, difficulty] = path_length(game, kind, part, 80)
+    passed = all(
+        1.02 < paths[name, 2] / paths[name, 1] < 1.15
+        for name in ("beetle", "spider", "moth"))
+    return passed, paths
+
+
+def moth_of(game):
+    return next((x, y) for _, kind, x, y in game.objects()
+                if kind == core.MOTH)
+
+
+def check_moth():
+    """The moth must follow the seed, flee from a puff and fly home."""
+    # room 10 of level 4, with the seed held still at (170, 120)
+    game = Game(level=3)
+    game.place(170, 120, 10)
+
+    def stay(frames, **values):
+        for _ in range(frames):
+            game.place(170, 120)
+            hold(game, 1, settle=0, **values)
+
+    start = moth_of(game)
+    stay(65, grace=0)
+    followed = moth_of(game)
+    stay(15, grace=0, puffing=4)
+    fled = moth_of(game)
+    stay(95, grace=43)
+    home = moth_of(game)
+    passed = (
+        game.room_number == 10
+        and followed[0] > start[0] + 30
+        and followed[1] > start[1] + 30
+        and fled[0] < followed[0] - 10
+        and fled[1] < followed[1] - 10
+        and abs(home[0] - 64) < 8
+        and abs(home[1] - 40) < 14
+    )
+    return passed, (start, followed, fled, home)
+
+
+def blow(game, seed, place_of_moth):
+    """Puff at the moth, with seed and moth held at their places before."""
+    moth = next(i for i, kind, _, _ in game.objects() if kind == core.MOTH)
+    for frame in range(9):
+        game.place(*seed)
+        if frame < 2:
+            game.set("OBJECT_X", place_of_moth[0], moth)
+            game.set("OBJECT_Y", place_of_moth[1], moth)
+        hold(game, 1, settle=0, grace=0, dead=0, puffing=4)
+
+
+# the places of seed and moth to break each cog of level 5; two only on hard
+BOSS_BLOWS = [
+    ((60, 60), (100, 60)),
+    ((320, 60), (280, 60)),
+    ((188, 165), (188, 128)),
+]
+BOSS_BLOWS_HARD = [
+    ((50, 115), (80, 118)),
+    ((325, 115), (295, 118)),
+] + BOSS_BLOWS
+
+
+def kinds(game):
+    return [kind for _, kind, _, _ in game.objects()]
+
+
+def fight(game, blows, wait=15):
+    """Break the cogs; return light and objects left after each blow."""
+    steps = []
+    for seed, place_of_moth in blows:
+        blow(game, seed, place_of_moth)
+        for _ in range(wait):
+            game.place(*seed)
+            hold(game, 1, settle=0, grace=43)
+        found = kinds(game)
+        steps.append((game.mote_count, found.count(core.COG),
+                      found.count(core.MOTH)))
+    return steps
+
+
+def check_boss():
+    """Level 5: the moth's start, the number of cogs, and the end."""
+    bad = []
+    for difficulty, blows in ((1, BOSS_BLOWS), (2, BOSS_BLOWS_HARD)):
+        game = Game(difficulty, 4)
+        game.frame(count=5)
+        fresh = (game.zones(), game.decal_count)
+        # the moth is still near the bed, and not at the lights
+        if moth_of(game)[1] < 100 or kinds(game).count(core.COG) != len(
+                blows):
+            bad.append((difficulty, "start", moth_of(game), kinds(game)))
+        needed = game.motes_needed
+        fight(game, blows)
+        # the room must be as before, with nothing left of cogs and moths
+        for _ in range(45):
+            game.place(60, 60)
+            hold(game, 1, settle=0, grace=43)
+        cleared = (game.zones(), game.decal_count)
+        left = kinds(game)
+        if (needed != len(blows) or game.mote_count != needed
+                or cleared != fresh
+                or {core.COG, core.MOTH, core.HALF} & set(left)
+                or left.count(core.STEAM) != 6):
+            bad.append((difficulty, "end", needed, game.mote_count, left))
+
+        # a seed that is at the bed already has to wait for that
+        game = Game(difficulty, 4)
+        game.frame(count=5)
+        fight(game, blows)
+        planted = []
+        for _ in range(45):
+            game.place(188, 186)
+            game.set("GRACE", 43)
+            game.frame()
+            planted.append(game.mode != core.MODE_PLAY)
+        if any(planted[:7]) or not planted[-1]:
+            bad.append((difficulty, "planted", planted))
+    return not bad, bad
+
+
+def check_jam():
+    """A moth blown into a cog must stop it, and only count in level 5."""
+    game = Game(level=3)
+    game.place(340, 92, 10)
+    game.frame(count=5)
+    before = len(game.sounds)
+    plain = fight(game, [((240, 60), (276, 60))], wait=30)
+    plain_sounds = [core.SOUNDS[s] for s in game.sounds[before:]]
+    decals = [core.PICTURES[game.get("DECAL_PICTURE", i)]
+              for i in range(game.decal_count)]
+
+    game = Game(level=4)
+    game.frame(count=5)
+    before = len(game.sounds)
+    last = fight(game, BOSS_BLOWS, wait=40)
+    last_sounds = [core.SOUNDS[s] for s in game.sounds[before:]
+                   if core.SOUNDS[s] != "PS_SOUND_PUFF"]
+    passed = (
+        plain == [(0, 0, 0)]
+        and plain_sounds == ["PS_SOUND_JAM"]
+        and decals == ["PIC_COG_TOP", "PIC_MOTH", "PIC_COG_BOTTOM"]
+        and last == [(1, 2, 1), (2, 1, 1), (3, 0, 0)]
+        and last_sounds == ["PS_SOUND_JAM"] * 3 + ["PS_SOUND_BED_READY"]
+    )
+    return passed, (plain, plain_sounds, decals, last, last_sounds)
+
+
+def check_title_moth():
+    """The moth on the title must fly to and fro across the whole top."""
+    game = Game()
+    track = []
+    for _ in range(30 * 30):
+        game.frame()
+        track.append(moth_of(game))
+    x, y = zip(*track)
+    passed = min(x) < 12 and max(x) > 364 and max(y) - min(y) > 10
+    passed = passed and min(y) >= 20 and max(y) + 14 < 70  # above the motes
+    return passed, (min(x), max(x), min(y), max(y))
+
+
+def room_sides(level, room):
+    """Read the open sides of a room from the source."""
+    with open(os.path.join(core.ROOT, "core", "rooms.c")) as file:
+        source = file.read()
+    prefix = ("room", "water", "tower", "obs", "boss")[level]
+    match = re.search(
+        rf"{prefix}{room}\[\] = \{{.*?C_EDGES, ([\d+]+)", source, re.S)
+    return sum(int(bit) for bit in match[1].split("+"))
+
+
+def check_walls(level):
+    """The seed must leave a room through its openings, and only those."""
+    # a doorway is open from y 64 to 179, a shaft from x 152 to 247
+    beside_door = (24, 32, 40, 48, 56, 164, 172, 180, 188, 196, 204)
+    beside_shaft = (6, 40, 80, 120, 136, 240, 256, 280, 320, 360)
+    # side: bit, neighbour, speeds x and y, then positions in front of
+    # the opening and of the wall beside it
+    pushes = {
+        "left": (1, -1, -V_SIDE, 0, (14, 100),
+                 [(14, y) for y in beside_door]),
+        "right": (2, 1, V_SIDE, 0, (356, 100),
+                  [(352, y) for y in beside_door]),
+        "up": (4, -4, 0, V_PUFF, (188, 40),
+               [(x, 40) for x in beside_shaft]),
+        "down": (8, 4, 0, V_DIVE, (188, 185),
+                 [(x, 185) for x in beside_shaft]),
+    }
+    bad = []
+    for room in rooms(level):
+        sides = room_sides(level, room)
+        for name, (bit, step, speed_x, speed_y, opening, wall) in (
+                pushes.items()):
+            game = Game(level=level)
+            game.place(340, 92, room)
+            if game.room_sides != sides:
+                bad.append((room, "sides", game.room_sides, sides))
+            for x, y in wall + [opening]:
+                expected = room
+                if (x, y) == opening and sides & bit:
+                    expected = room + step
+                for frame in range(11):
+                    if frame < 3:  # a move may have undone the first one
+                        game.place(x, y)
+                    # hold the seed at speed, unharmed, for a few frames
+                    hold(game, 1, grace=43, dead=0, settle=0,
+                         player_vx=speed_x, player_vy=speed_y)
+                if game.room_number != expected:
+                    bad.append((room, name, (x, y), game.room_number))
+                    break
+    return not bad, bad
+
+
+def check_entrances(level):
+    """Nothing solid may be where the seed appears when it enters a room.
+
+    It could not move there, and would come back to the same place.
+    """
+    # the hit box, x in steps of 2 units, for each open side: the seed can
+    # come in at any height of a doorway, and anywhere across a shaft
+    boxes = {
+        "left": (1, 6, 12, 64, 179),
+        "right": (2, 184, 190, 64, 179),
+        "up": (4, 76, 123, 25, 42),
+        "down": (8, 76, 123, 209, 226),
+    }
+    bad = []
+    for room in rooms(level):
+        game = Game(level=level)
+        game.place(340, 92, room)
+        if game.room_number != room:
+            bad.append((room, "not shown", game.room_number))
+        for name, (bit, left, right, top, bottom) in boxes.items():
+            if not game.room_sides & bit:
+                continue
+            for kind, x1, x2, y1, y2 in game.zones():
+                across = x1 <= right and x2 >= left
+                if (kind == core.ZONE_SOLID and across
+                        and y1 <= bottom and y2 >= top):
+                    bad.append((room, name, x1, x2, y1, y2))
+    return not bad, bad
+
+
+def original_puff_rise():
+    """Return how far a puff lifts the seed in the original, in units."""
+    speed, rise = -48, 0
+    while speed < 0:
+        rise -= speed
+        speed += 2
+    return rise / 16
+
+
+def check_timing():
+    """Speeds and distances must be those of the original within 3%.
+
+    The original's are its constants, in 1/16 unit per frame, at the
+    41.5 frames a second measured in its emulator.
+    """
+    rate = 41.5
+    found = {}
+
+    # a puff from a steady fall, and the fall itself
+    game = Game(level=0)
+    game.frame(count=40)
+    start = game.player_y_fixed
+    game.frame(count=30)
+    fall = (game.player_y_fixed - start) / 256
+    found["fall, units a second"] = (15 / 16 * rate, fall)
+    top = start = game.player_y_fixed
+    game.press(core.FIRE)
+    for _ in range(60):
+        game.frame()
+        top = min(top, game.player_y_fixed)
+    found["puff rise, units"] = (original_puff_rise(), (start - top) / 256)
+
+    # drifting sideways at full speed, in the open air of level 1 room 1
+    game = Game(level=0)
+    game.place(60, 100, 1)
+    hold(game, 15, core.RIGHT, grace=43, settle=0)
+    start = game.player_x_fixed
+    hold(game, 30, core.RIGHT, grace=43, settle=0, player_vy=0)
+    found["drift, units a second"] = (
+        36 / 16 * rate, (game.player_x_fixed - start) / 256)
+
+    # diving
+    game = Game(level=0)
+    game.place(200, 30, 1)
+    hold(game, 15, core.DOWN, grace=43)
+    start = game.player_y_fixed
+    hold(game, 30, core.DOWN, grace=43)
+    found["dive, units a second"] = (
+        50 / 16 * rate, (game.player_y_fixed - start) / 256)
+
+    # rising in the steam of the first room
+    game = Game(level=0)
+    game.place(116, 200)
+    hold(game, 20, grace=43, settle=0)
+    start = game.player_y_fixed
+    hold(game, 30, grace=43)
+    found["steam, units a second"] = (
+        34 / 16 * rate, (start - game.player_y_fixed) / 256)
+
+    # the time on the floor until the seed takes root
+    game = Game(level=0)
+    game.place(180, 190)
+    frames = 0
+    while game.mode == core.MODE_PLAY and frames < 300:
+        game.set("GRACE", 0)
+        game.frame()
+        frames += game.settle > 0 or game.mode != core.MODE_PLAY
+    found["rooting, seconds"] = (50 / rate, frames / 30)
+
+    # creatures: the two beetles of level 1 room 1, the spider of room 11
+    game = Game(level=0)
+    game.place(340, 60, 1)
+    found["beetle, units a second"] = (
+        2 * rate, path_length(game, core.BEETLE, "x", 20) * 30)
+    game.place(340, 60, 11)
+    found["spider, units a second"] = (
+        1 * rate, path_length(game, core.SPIDER, "y", 60) * 30)
+    game = Game(level=0)
+    game.place(340, 60, 1)
+    game.frame(count=3)
+    found["steam wisp, units a second"] = (
+        2 * rate, path_length(game, core.STEAM, "y", 10) * 30)
+
+    # a moth chasing the seed rests one frame in four
+    game = Game(level=3)
+    game.place(340, 180, 10)
+    found["moth, units a second"] = (
+        0.75 * rate, path_length(game, core.MOTH, "x", 60) * 30)
+
+    # a drip: from its start until it is back at the top
+    game = Game(level=0)
+    game.place(60, 100, 9)
+    drip = next(i for i, kind, _, _ in game.objects() if kind == core.DRIP)
+    tops = []
+    last = game.get("OBJECT_Y", drip)
+    for frame in range(900):
+        game.place(60, 100)
+        hold(game, 1, grace=43, settle=0)
+        now = game.get("OBJECT_Y", drip)
+        if now < last:
+            tops.append(frame)
+        last = now
+    found["drip period, seconds"] = (
+        original_drip_period(24, 158) / rate, (tops[2] - tops[1]) / 30)
+
+    bad = {name: pair for name, pair in found.items()
+           if not 0.97 < pair[1] / pair[0] < 1.03}
+    return not bad, bad or found
+
+
+def original_drip_period(top, bottom):
+    """Return the frames of the original from one fall to the next."""
+    frames, y, speed = 60, top, 4
+    while True:
+        frames += 1
+        if speed < 28:
+            speed += 1
+        y += speed >> 2
+        if y >= bottom:
+            return frames
+
+
+def check_sounds():
+    """Every event must start its sound, and only once."""
+    bad = []
+    game = Game()
+    if [core.SOUNDS[s] for s in game.sounds] != []:
+        bad.append(("start", game.sounds))
+    game.frame(count=3)
+    game.press(core.FIRE)
+    names = [core.SOUNDS[s] for s in game.sounds]
+    if names != ["PS_SOUND_LEVEL1", "PS_SOUND_PUFF"][:1]:
+        bad.append(("level", names))
+
+    # a puff, then a mote: level 1 room 8 has mote 0 at (328, 40)
+    before = len(game.sounds)
+    game.frame(count=5)
+    game.press(core.FIRE)
+    game.place(328, 42)
+    hold(game, 3, grace=43)
+    names = [core.SOUNDS[s] for s in game.sounds[before:]]
+    if names != ["PS_SOUND_PUFF", "PS_SOUND_MOTE"]:
+        bad.append(("puff and mote", names))
+
+    # the last mote needed, the bed without enough light, a lost seed
+    before = len(game.sounds)
+    game.set("MOTE_COUNT", 11)
+    game.place(56, 138, 9)
+    hold(game, 3, grace=43)
+    game.set("MOTE_COUNT", 3)
+    game.place(60, 60, 3)
+    for _ in range(20):
+        game.place(330, 187)
+        hold(game, 1, grace=43)
+    game.set("DEAD", 1)
+    game.frame(count=40)
+    names = [core.SOUNDS[s] for s in game.sounds[before:]]
+    if names != ["PS_SOUND_BED_READY", "PS_SOUND_BED_NEEDS",
+                 "PS_SOUND_LOST"]:
+        bad.append(("bed and loss", names))
+    return not bad, bad
+
+
+def same_picture(screen, game):
+    """Tell whether the screen shows what a fresh one would draw."""
+    fresh = core.Screen()
+    fresh.render(game)
+    return (screen.words() == fresh.words()
+            and screen.words(True) == fresh.words(True))
+
+
+def check_clean_screen(level):
+    """In every room, the picture must equal one drawn from scratch.
+
+    The renderer only redraws what changed. If it forgets something, a
+    stray pixel stays on the screen, or a part of the room goes missing.
+    """
+    import random
+
+    bad = []
+    for room in rooms(level):
+        rng = random.Random(room)
+        game = Game(level=level)
+        game.place(200, 100, room)
+        screen = core.Screen()
+        keys = 0
+        for frame in range(150):
+            if frame % 6 == 0:
+                keys = rng.choice((0, core.LEFT, core.RIGHT, core.FIRE,
+                                   core.DOWN, core.LEFT | core.FIRE))
+            if frame < 100:     # then let the seed be lost
+                hold(game, 1, keys, grace=43, settle=0)
+            else:
+                game.frame(keys)
+            screen.render(game)
+            if frame % 10 == 9 and not same_picture(screen, game):
+                bad.append((room, frame))
+                break
+    return not bad, bad
+
+
+class WatchedGame(Game):
+    """A game that draws every frame and compares the picture at times."""
+
+    def __init__(self, *arguments):
+        self.screen = core.Screen()
+        self.wrong = []
+        super().__init__(*arguments)
+
+    def frame(self, keys=0, digit=None, count=1):
+        for _ in range(count):
+            super().frame(keys, digit)
+            digit = None
+            self.screen.render(self)
+            if self.frames % 20 == 0 and not same_picture(self.screen, self):
+                self.wrong.append((self.frames, self.level, self.room_number,
+                                   self.mode))
+
+
+def check_clean_game():
+    """Through whole games of the bot, the picture must stay right.
+
+    This covers what the rooms alone do not: lost seeds, the plant, the
+    messages, the title, and the cogs of the last level.
+    """
+    import random
+    import playbot
+
+    wrong = []
+    for seed, difficulty, level in ((1, 0, 0), (3, 1, 0), (2, 2, 5),
+                                    (4, 2, 4)):
+        game = WatchedGame()
+        game.frame(count=30)
+        for _ in range(abs(difficulty - 1)):
+            game.press(core.RIGHT if difficulty > 1 else core.LEFT)
+        if level:
+            for key in "838":
+                game.frame(core.SHIFT, key)
+                game.frame(core.SHIFT)
+            game.frame(0, str(level))
+        else:
+            game.press(core.FIRE)
+        bot = playbot.Bot(game, random.Random(seed), max(level - 1, 0),
+                          level > 0)
+        bot.play()
+        # the end of the game, and back to the title
+        game.frame(count=150)
+        game.press(core.FIRE)
+        game.frame(count=60)
+        wrong += game.wrong[:3]
+    return not wrong, wrong
+
+
+def check_hud():
+    """The status line must show the light, puffs, seeds and score."""
+    game = Game(level=0)
+    screen = core.Screen()
+    game.frame()
+    screen.render(game)
+    before = screen.words()[:core.ROW_WORDS * 28]
+    changes = []
+    for name, value in (("MOTE_COUNT", 7), ("PUFFS", 2), ("LIVES", 1),
+                        ("SCORE", 12345)):
+        game.set(name, value)
+        hold(game, 1, grace=43)
+        dirty = screen.render(game)
+        after = screen.words()[:core.ROW_WORDS * 28]
+        changes.append((name, after != before,
+                        any(top < 28 for _, top, _, _ in dirty)))
+        before = after
+    passed = all(changed and marked for _, changed, marked in changes)
+    return passed and same_picture(screen, game), changes
+
+
+def check_dirty():
+    """Every pixel that changes must be in a rectangle that is reported.
+
+    The Macintosh copies only those to the screen.
+    """
+    import random
+
+    bad = []
+    for level, room in ((0, 8), (0, 1), (2, 4), (3, 10), (4, 0)):
+        rng = random.Random(room)
+        game = Game(level=level)
+        game.place(200, 100, room)
+        screen = core.Screen()
+        screen.render(game)
+        shown = list(screen.words())
+        for frame in range(120):
+            keys = rng.choice((0, core.LEFT, core.RIGHT, core.FIRE))
+            hold(game, 1, keys, grace=43, settle=0)
+            for left, top, right, bottom in screen.render(game):
+                words = screen.words()
+                first, last = left >> 4, (right - 1) >> 4
+                for y in range(top, bottom):
+                    start = y * core.ROW_WORDS
+                    shown[start + first:start + last + 1] = (
+                        words[start + first:start + last + 1])
+            if shown != list(screen.words()):
+                bad.append((level, room, frame))
+                break
+    return not bad, bad
+
+
+CHECKS = {
+    "pause": check_pause,
+    "escape_quits": check_escape_quits,
+    "gameover": check_gameover,
+    "difficulty": check_difficulty,
+    "levels": check_levels,
+    "level_select": check_level_select,
+    "monster_speed": check_monster_speed,
+    "moth": check_moth,
+    "jam": check_jam,
+    "boss": check_boss,
+    "title_moth": check_title_moth,
+    "timing": check_timing,
+    "sounds": check_sounds,
+}
+for _level in range(LEVELS):
+    CHECKS[f"walls{_level + 1}"] = (
+        lambda level=_level: check_walls(level))
+    CHECKS[f"clean_screen{_level + 1}"] = (
+        lambda level=_level: check_clean_screen(level))
+def check_version():
+    """The title, the version resource and the About box must agree."""
+    with open(os.path.join(core.ROOT, "core", "render.h")) as file:
+        title = re.search(r'PS_VERSION_TEXT "V([\d.]+)"', file.read())[1]
+    with open(os.path.join(core.ROOT, "mac", "puffseed.r")) as file:
+        resources = file.read()
+    short = re.search(r"verUS,\s+\"([\d.]+)\"", resources)[1]
+    long = re.search(r'"([\d.]+), Copyright', resources)[1]
+    about = re.search(r'"Puffseed ([\d.]+) for', resources)[1]
+    major, minor, patch = (int(part) for part in title.split("."))
+    numbers = re.search(
+        r"'vers' \(1\) \{\s+0x(\w\w), 0x(\w)(\w),", resources)
+    coded = tuple(int(digit, 16) for digit in numbers.groups())
+    passed = (title == short == long == about
+              and coded == (major, minor, patch))
+    return passed, (title, short, long, about, coded)
+
+
+def check_menus():
+    """Every menu item but the dividing lines must be enabled.
+
+    In a MENU resource, the lowest bit of the flags is the first item.
+    """
+    with open(os.path.join(core.ROOT, "mac", "puffseed.r")) as file:
+        resources = file.read()
+    bad = []
+    for flags, items in re.findall(
+            r"resource 'MENU' \(\d+\) \{\s+\d+, textMenuProc, "
+            r"0x(\w+), enabled,[^{]*\{(.*?)\n    \}", resources, re.S):
+        names = re.findall(r'^\s+"([^"]*)", noIcon', items, re.M)
+        for number, name in enumerate(names):
+            enabled = bool(int(flags, 16) >> number & 1)
+            if enabled == (name == "-"):
+                bad.append((name, enabled))
+    return not bad, bad
+
+
+def check_title_choices():
+    """Changing the skill on the title must redraw its lines, not all."""
+    game = Game()
+    screen = core.Screen()
+    game.frame()
+    screen.render(game)
+    bad = []
+    for keys, digit in ((core.RIGHT, None), (core.LEFT, None),
+                        (core.SHIFT, "8"), (core.SHIFT, "3"),
+                        (core.SHIFT, "8")):
+        game.frame(keys, digit)
+        area = sum((right - left) * (bottom - top)
+                   for left, top, right, bottom in screen.render(game))
+        game.frame(keys & core.SHIFT)
+        screen.render(game)
+        if area > 30000 or not same_picture(screen, game):
+            bad.append((keys, digit, area, same_picture(screen, game)))
+    return not bad and game.select_prompt == 1, bad
+
+
+CHECKS["title_choices"] = check_title_choices
+CHECKS["menus"] = check_menus
+CHECKS["version"] = check_version
+CHECKS["clean_game"] = check_clean_game
+CHECKS["hud"] = check_hud
+CHECKS["dirty"] = check_dirty
+for _level in range(LEVELS - 1):
+    CHECKS[f"entrances{_level + 1}"] = (
+        lambda level=_level: check_entrances(level))
+
+
+def main():
+    names = sys.argv[1:] or list(CHECKS)
+    failed = 0
+    for name in names:
+        passed, detail = CHECKS[name]()
+        print(f"{'PASS' if passed else 'FAIL'} {name}"
+              + ("" if passed else f": {detail}"))
+        failed += not passed
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
