@@ -67,7 +67,7 @@ art:
 	python3 tools/gen_art.py
 
 # The game core as a library for this computer, for the tests.
-NATIVE := $(BUILD)/native/libpuffseed.dylib
+NATIVE := $(BUILD)/native/libpuffseed.so
 $(NATIVE): $(wildcard core/*.c core/*.h tests/api.c tests/api.h)
 	tests/build_native.sh
 

@@ -61,7 +61,7 @@ The graphics (`core/art.c`, `mac/icon.r`) and the sounds (`mac/sounds.r`) are ge
 
 ## Getting it onto a Mac
 
-`make disks` writes two HFS floppy images that hold the application. They are not startup disks.
+Each GitHub release has the files ready-made: `Puffseed.<version>.1440k.dsk` and `Puffseed.<version>.800k.dsk`, the two floppy images, and `Puffseed.<version>.bin`, the application as MacBinary. To build them yourself, `make disks` writes the two HFS floppy images that hold the application. They are not startup disks.
 
 - **Floppy Emu:** copy either image to its SD card.
 - **A real 1.44 MB disk:** write `build/Puffseed-1440k.dsk` to a high density disk in a USB floppy drive with `dd`. The 800K image cannot be written that way: USB drives do not write the 800K format.

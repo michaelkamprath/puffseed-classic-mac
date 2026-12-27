@@ -31,11 +31,29 @@
 #include <Files.h>
 #include <Sound.h>
 #include <Devices.h>
+#include <Gestalt.h>
 
 #include "../core/puffseed.h"
 #include "../core/render.h"
 
 #define TICKS_PER_FRAME 2
+/*
+ * What a screen saver tells through Gestalt. After Dark 2.0 began it
+ * and others follow it (Basic Black, DarkSide, Sleeper...): the
+ * selector 'SAVR' answers with these bits.
+ */
+#define SCREEN_SAVER_ATTRIBUTES 'SAVR'
+#define SAVER_ASLEEP (1L << 1)          /* it has the screen now */
+#define SAVER_DEMO_MODE (1L << 2)       /* asleep, as a demonstration */
+#define SAVER_PASSWORD_MODE (1L << 3)   /* asleep, behind a password */
+#define SAVER_FORBIDS_DRAWING (1L << 4)  /* applications must not draw */
+/*
+ * The real Classic II with After Dark answered 0x01 while awake, 0x13
+ * while asleep and for a moment 0x11 around that.
+ */
+#define SAVER_HAS_THE_SCREEN \
+    (SAVER_ASLEEP | SAVER_DEMO_MODE | SAVER_PASSWORD_MODE \
+     | SAVER_FORBIDS_DRAWING)
 #define MOST_FRAMES_AT_ONCE 3   /* when the drawing cannot keep up */
 
 /* Low-memory globals, used directly so that old headers suffice. */
@@ -102,6 +120,8 @@ static Rect play_rect;          /* the play area on the screen */
 /* straight to screen memory, when the screen is black and white */
 static Boolean screen_is_direct;
 static Boolean screen_needs_32_bit;     /* switch addressing to reach it */
+static Boolean screen_is_clear = true;  /* nothing in front, this frame */
+static RgnHandle covered_region;
 static Ptr screen_base;
 static long screen_row_bytes;
 
@@ -111,6 +131,8 @@ static RgnHandle menu_bar_region;
 static Boolean cursor_hidden;
 static Boolean in_foreground = true;
 static Boolean has_wait_next_event;
+static Boolean has_gestalt;
+static Boolean saver_was_asleep;
 static Boolean running = true;
 
 /* the speed meter: frames drawn and frames played in the last second */
@@ -176,6 +198,58 @@ static void find_screen(void)
     SetRect(&work_bits.bounds, 0, 0, PS_SCREEN_WIDTH, PS_SCREEN_HEIGHT);
 }
 
+/*
+ * Whether nothing lies in front of the play area. Writing to screen
+ * memory goes past the Window Manager, so it would also paint over a
+ * screen saver, a desk accessory or an alert. The window's visible
+ * region tells: when a part of the play area is missing from it, the
+ * frame is left to QuickDraw, which clips. The corners are left out of
+ * the question, because the screen's rounded corners are never visible.
+ */
+static Boolean play_area_is_clear(void)
+{
+    Rect inner = play_rect;
+    Boolean clear;
+
+    if (covered_region == NULL)
+        covered_region = NewRgn();
+    InsetRect(&inner, 8, 8);
+    /* the menu bar covers the top on the title; show_rect knows that */
+    if (!menu_bar_hidden && inner.top < menu_bar_height)
+        inner.top = menu_bar_height;
+    RectRgn(covered_region, &inner);
+    DiffRgn(covered_region, game_window->visRgn, covered_region);
+    clear = EmptyRgn(covered_region);
+    return clear;
+}
+
+/* a word of the play area in screen memory */
+static unsigned short *screen_word(short row, short word)
+{
+    return (unsigned short *)(
+        screen_base + (play_rect.top + row) * screen_row_bytes
+        + (play_rect.left >> 3)) + word;
+}
+
+/*
+ * Whether a screen saver has taken the screen. It does that without
+ * changing any window's visible region ("After Dark does not draw into
+ * a window"), so the test above cannot see it, and the game would go
+ * on painting its moving parts into the saver's picture. The saver
+ * says so itself, through Gestalt. Without a saver the selector does
+ * not exist, and that is an answer too.
+ */
+static Boolean screen_saver_is_asleep(void)
+{
+    long attributes = 0;
+
+    if (!has_gestalt)
+        return false;
+    if (Gestalt(SCREEN_SAVER_ATTRIBUTES, &attributes) != noErr)
+        return false;
+    return (attributes & SAVER_HAS_THE_SCREEN) != 0;
+}
+
 /* Copies a part of the game's bitmap to the screen. */
 static void show_rect(const ps_rect *changed)
 {
@@ -190,7 +264,7 @@ static void show_rect(const ps_rect *changed)
     if (part.top >= part.bottom)
         return;
 
-    if (screen_is_direct) {
+    if (screen_is_direct && screen_is_clear) {
         short first = part.left >> 4;
         short count = ((part.right - 1) >> 4) - first + 1;
         short row;
@@ -201,9 +275,7 @@ static void show_rect(const ps_rect *changed)
 
         for (row = part.top; row < part.bottom; row++) {
             unsigned short *from = screen->work + row * PS_ROW_WORDS + first;
-            unsigned short *to = (unsigned short *)(
-                screen_base + (play_rect.top + row) * screen_row_bytes
-                + (play_rect.left >> 3)) + first;
+            unsigned short *to = screen_word(row, first);
             short word = count;
 
             while (word--)
@@ -267,7 +339,7 @@ static void draw_speed(void)
     NumToString(shown_played, text);
     DrawString(text);
     /* how the screen is written: directly, or by QuickDraw */
-    DrawString(screen_is_direct ? "\p D" : "\p Q");
+    DrawString(screen_is_direct && screen_is_clear ? "\p D" : "\p Q");
 }
 
 static void count_speed(short frames)
@@ -679,6 +751,9 @@ static void start_toolbox(void)
     has_wait_next_event =
         NGetTrapAddress(0xA860, TOOLBOX_TRAP)           /* _WaitNextEvent */
         != NGetTrapAddress(0xA89F, TOOLBOX_TRAP);       /* _Unimplemented */
+    has_gestalt =
+        NGetTrapAddress(0xA1AD, 0)                      /* _Gestalt */
+        != NGetTrapAddress(0xA89F, TOOLBOX_TRAP);
 }
 
 /* One step of the game: the frames that are due, then the picture. */
@@ -710,6 +785,7 @@ static void run_frames(short frames)
         set_cursor_hidden(menu_bar_hidden);
     }
     ps_render(screen, game);
+    screen_is_clear = !screen_is_direct || play_area_is_clear();
     show_changes();
     count_speed(frames);
 }
@@ -750,8 +826,27 @@ int main(void)
         long now;
         short frames;
 
+        Boolean saver_is_asleep = screen_saver_is_asleep();
+
         SystemTask();
-        if (!in_foreground || FrontWindow() != game_window) {
+        if (saver_is_asleep != saver_was_asleep) {
+            saver_was_asleep = saver_is_asleep;
+            if (saver_is_asleep) {
+                /* nobody is looking: a game waits, and all is quiet */
+                pause_game();
+                stop_sound();
+            } else {
+                /*
+                 * The screen is the game's again. The key that woke the
+                 * saver is not meant for the game.
+                 */
+                draw_window();
+                FlushEvents(keyDownMask | autoKeyMask, 0);
+                keys_ignored = true;
+            }
+        }
+        if (saver_is_asleep || !in_foreground
+                || FrontWindow() != game_window) {
             /* someone else's turn: wait for events, draw nothing */
             if (has_wait_next_event) {
                 if (WaitNextEvent(everyEvent, &event, 20, NULL))

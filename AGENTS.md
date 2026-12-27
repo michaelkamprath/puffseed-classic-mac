@@ -36,6 +36,8 @@ Puffseed for the classic Macintosh is a C game for compact black and white Macs,
 
 - Measured on the real Classic II with System 7.5.3: one `CopyBits` of the whole screen takes 5.6 ticks, of 32x32 pixels 0.37 ticks. MAME's Classic II needed 2.5 and 0.11. So never use QuickDraw in a frame, and do not trust MAME's speed; the speed meter (Command-F) on the real machine is the measure.
 - The screen is written directly when it is black and white. The Classic II's screen is at an address that does not fit in 24 bits: with 32-bit addressing on (the low-memory byte `MMU32Bit`) it is written as it is, without it `SwapMMUMode` switches the addressing around each copy. On other screens `CopyBits` copies the changed areas, and that is slow: on the real Classic II under System 7.5.3 it drew 12 of 30 frames, when the first version took that path by mistake. The speed meter shows D or Q for the path in use; the emulator kept 30 frames either way, so only that letter tells.
+- A screen saver such as After Dark takes the screen over without changing any window's visible region ("After Dark does not draw into a window", its programmer's manual says), so `play_area_is_clear` below does not see it. The saver says so itself: After Dark 2.0 and later, and other savers that follow it, install the Gestalt selector `SAVR`, whose answer has bit 0 for "turned on", bit 1 for "asleep", bit 2 for "asleep in demo mode", bit 3 for "asleep behind a password" (source: the Gestalt selectors list at rgaros.nl, after Berkeley Systems' `AfterDarkGestalt.h`). Bit 4 means that applications must not draw. The real Classic II with After Dark answered 0x01 while awake, 0x13 while asleep and 0x11 for a moment around that, so bits 1 to 4 all count as asleep. While `screen_saver_is_asleep`, the main loop draws nothing, pauses a game and waits for events, as it does in the background. Do not replace this with guesses from the contents of screen memory or from how long no key was pressed: the first was rejected as a hack, the second sent the idle title through `CopyBits` at 11 frames a second. `SAVC` answers with a pointer to a routine that controls the saver; the game does not call it.
+- Writing to screen memory goes past the Window Manager. Before each frame `play_area_is_clear` asks the window's visible region whether something lies in front; if so, that frame goes through `CopyBits`, which clips. Keep every direct write behind that test.
 - The menu bar is hidden by enlarging the desktop region. The window is hidden and shown again after that, which sends activate events: do not pause the game on those.
 - A key press shorter than a frame is caught by its key-down event (`keys_tapped`); held keys come from `GetKeys`. Keep both.
 - Sound must never stall the game: a sound is queued with `SndDoCommand` and never waited for, and a missing sound or channel is skipped. Do not use `SndPlay` with the game's own channel: on the Plus under System 6.0.8 it stayed silent.
@@ -65,6 +67,13 @@ Puffseed for the classic Macintosh is a C game for compact black and white Macs,
 - The HFS tools keep the mounted volume in `~/.hcwd`. Do not run two of them, or two `emu_test.py`, at the same time.
 - On a System 6 floppy the script starts the application by giving it the Finder's place and name. Changing the shell name in the boot blocks worked with 6.0.8L on the Classic II but not with 6.0.8 on the Plus.
 - ROM sets and system disks stay outside the repository, in `MAC_EMULATION`. Never add them to it.
+
+## Releases
+
+- Publishing a GitHub release starts `.github/workflows/release-disk-images.yml`. It runs `make test`, builds the disk images in Retro68's Docker image `ghcr.io/autc04/retro68` and adds them to the release.
+- The tag of the release has to match the version on the title screen (`v0.2.0` for `V0.2.0` in `core/render.h`), or the workflow stops. Change the version there and in `mac/puffseed.r` before a release; the check `version` compares them.
+- The workflow uses the latest Retro68 image, not a fixed one. If a release build fails in the compiler and not in this code, look there first.
+- `make test` has to run on Linux as well as on macOS for that: keep `tests/build_native.sh` free of flags that only one of them knows.
 
 ## Style
 

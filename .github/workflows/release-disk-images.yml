@@ -1,0 +1,74 @@
+name: Publish Disk Image Release Assets
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+jobs:
+  # The checks of the game core and whole games by the bot
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      # A release event checks out the release's tag
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # The title screen shows the version, so it has to be the tag
+      - name: Check the version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^#define PS_VERSION_TEXT "\(.*\)".*/\1/p' core/render.h)
+          if [ "${version,,}" != "${RELEASE_TAG,,}" ]; then
+            echo "::error::The title shows $version, but the tag is $RELEASE_TAG"
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run the checks and the bot
+        run: make test
+
+  build-and-upload:
+    needs: test
+    runs-on: ubuntu-latest
+    # Retro68's own image, with the 68K toolchain and the HFS tools in
+    # /Retro68-build/toolchain. Building Retro68 here would take an hour.
+    container: ghcr.io/autc04/retro68
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build the application and the disk images
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          make disks RETRO68=/Retro68-build/toolchain
+          test -s build/mac/Puffseed.bin
+          test -s build/Puffseed-1440k.dsk
+          test -s build/Puffseed-800k.dsk
+
+          # a tag may contain slashes, a file name may not
+          version="${RELEASE_TAG//\//-}"
+          mkdir -p dist
+          cp build/Puffseed-1440k.dsk "dist/Puffseed.${version}.1440k.dsk"
+          cp build/Puffseed-800k.dsk "dist/Puffseed.${version}.800k.dsk"
+          cp build/mac/Puffseed.bin "dist/Puffseed.${version}.bin"
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: dist/*

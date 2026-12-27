@@ -14,7 +14,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LIBRARY = os.path.join(ROOT, "build", "native", "libpuffseed.dylib")
+LIBRARY = os.path.join(ROOT, "build", "native", "libpuffseed.so")
 
 UP, DOWN, LEFT, RIGHT, FIRE, PAUSE, ESCAPE, SHIFT = (
     1, 2, 4, 8, 16, 32, 64, 128)
