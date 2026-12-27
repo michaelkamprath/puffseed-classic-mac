@@ -50,6 +50,76 @@ def check_pause():
     return passed, (before, paused, after, shown)
 
 
+def check_pause_escape():
+    """Escape must lead to the title from a paused game too."""
+    game = Game(level=0)
+    game.frame(count=10)
+    game.press(core.PAUSE)
+    game.frame(count=10)
+    game.press(core.ESCAPE)
+    return game.mode == core.MODE_TITLE and not game.quit, (
+        game.mode, game.quit)
+
+
+def pixels_differ(screen, left, top, right, bottom):
+    """Count the pixels in which the picture differs from its room."""
+    shown, room = screen.words(), screen.words(True)
+    count = 0
+    for y in range(top, bottom):
+        for x in range(left, right):
+            word = y * core.ROW_WORDS + (x >> 4)
+            count += (shown[word] ^ room[word]) >> (15 - (x & 15)) & 1
+    return count
+
+
+def check_pause_hint():
+    """A paused game must say below "PAUSED" how to go on."""
+    game = Game(level=0)
+    game.frame(count=10)
+    game.press(core.PAUSE)
+    screen = core.Screen()
+    screen.render(game)
+    screen.render(game)
+    # the rows of the small line
+    letters = pixels_differ(screen, 150, 172, 362, 180)
+    return letters > 200, letters
+
+
+def flame(screen, left, top):
+    """Return the part of a lantern's glass that holds its flame."""
+    room = screen.words(True)
+    return tuple(
+        room[y * core.ROW_WORDS + (x >> 4)] >> (15 - (x & 15)) & 1
+        for y in range(top + 20, top + 35)
+        for x in range(left + 8, left + 24))
+
+
+def check_lanterns():
+    """The flames of the lanterns must flicker, and not in step.
+
+    The last level has two lanterns side by side.
+    """
+    game = Game(level=4)
+    screen = core.Screen()
+    left_flames, right_flames, same = [], [], 0
+    for _ in range(240):
+        game.frame()
+        screen.render(game)
+        left_flames.append(flame(screen, 215, 61))
+        right_flames.append(flame(screen, 266, 61))
+        same += left_flames[-1] == right_flames[-1]
+    changes = sum(a != b for a, b in zip(left_flames, left_flames[1:]))
+    shapes = (len(set(left_flames)), len(set(right_flames)))
+    both = set(left_flames) == set(right_flames)
+    # a flame is white in the dark glass, and stays inside it
+    lit = min(len(shape) - sum(shape) for shape in left_flames)
+    passed = (shapes == (6, 6) and both and same == 0
+              and 40 <= changes <= 80 and lit >= 20
+              and same_picture(screen, game))
+    return passed, (shapes, both, same, changes, lit)
+
+
+
 def check_escape_quits():
     """Escape leads to the title, and from there out of the game."""
     game = Game(level=0)
@@ -355,6 +425,103 @@ def check_title_moth():
     passed = min(x) < 12 and max(x) > 364 and max(y) - min(y) > 10
     passed = passed and min(y) >= 20 and max(y) + 14 < 70  # above the motes
     return passed, (min(x), max(x), min(y), max(y))
+
+
+def check_twinkle():
+    """Now and then a star of the night sky must grow and shrink again.
+
+    The title has that sky. In two minutes there must be a few
+    twinkles, each short and small, and the sky must be whole after.
+    """
+    game = Game()
+    screen = core.Screen()
+    screen.render(game)
+
+    def sky():
+        """The background's words, without the rows of moving text."""
+        return list(screen.words(True))
+
+    still = sky()
+    twinkles, length, longest, widest, wrong = 0, 0, 0, 0, 0
+    for _ in range(120 * 30):
+        game.frame()
+        screen.render(game)
+        now = sky()
+        changed = [index for index in range(len(now))
+                   if now[index] != still[index]]
+        if not changed:
+            length = 0
+            continue
+        twinkles += length == 0
+        length += 1
+        longest = max(longest, length)
+        rows = [index // core.ROW_WORDS for index in changed]
+        columns = [index % core.ROW_WORDS for index in changed]
+        widest = max(widest, max(rows) - min(rows) + 1,
+                     (max(columns) - min(columns) + 1) * 16 - 16)
+        wrong += not same_picture(screen, game)
+    passed = (4 <= twinkles <= 16 and longest <= 8 and widest <= 11
+              and not wrong and length == 0)
+    return passed, (twinkles, longest, widest, wrong)
+
+
+
+def draft_dust(screen, left, top, right, bottom):
+    """Return the pixels of a draft's area that differ from the room."""
+    shown, room = screen.words(), screen.words(True)
+    dust = set()
+    for y in range(top, bottom):
+        for x in range(left, right):
+            word = y * core.ROW_WORDS + (x >> 4)
+            if (shown[word] ^ room[word]) >> (15 - (x & 15)) & 1:
+                dust.add((x, y))
+    return dust
+
+
+def check_draft():
+    """A draft must show as dust that blows the way the draft pushes.
+
+    Room 0 of level 1 has a draft to the right, room 5 one to the left.
+    The seed is kept out of both.
+    """
+    results = []
+    for room, area, direction in ((0, (327, 131, 492, 201), 1),
+                                  (5, (337, 95, 481, 151), -1)):
+        game = Game(level=0)
+        game.place(60, 60, room)
+        screen = core.Screen()
+        game.frame()
+        screen.render(game)
+        still = draft_dust(screen, *area)   # the first picture: all of it
+        last, along, against, counts, wrong = None, 0, 0, [], 0
+        for _ in range(40):
+            hold(game, 1, 0, grace=43, settle=0)
+            game.place(60, 60)
+            screen.render(game)
+            dust = draft_dust(screen, *area)
+            counts.append(len(dust))
+            if last is not None:
+                for shift in (1, 2, 3, 4):
+                    along += len(dust & {
+                        (x + shift * direction, y) for x, y in last})
+                    against += len(dust & {
+                        (x - shift * direction, y) for x, y in last})
+            last = dust
+            wrong += not same_picture(screen, game)
+        results.append((room, min(counts), max(counts), along, against,
+                        wrong, len(still)))
+    passed = all(
+        20 <= least and most <= 200 and along > 2 * against and not wrong
+        for _, least, most, along, against, wrong, _ in results)
+    return passed, results
+
+
+def check_title_steam():
+    """The short column of steam on the title must have a single wisp."""
+    game = Game()
+    game.frame(count=5)
+    wisps = sum(kind == core.STEAM for _, kind, _, _ in game.objects())
+    return wisps == 1, wisps
 
 
 def room_sides(level, room):
@@ -801,6 +968,23 @@ def check_menus():
     return not bad, bad
 
 
+def check_screen_saver():
+    """The screen saver's answers must be read as the real one gave them.
+
+    After Dark on the real Classic II answered 0x01 while awake, 0x13
+    while asleep and 0x11 after it woke up: the game must run again
+    then.
+    """
+    wanted = {0x00: False, 0x01: False, 0x13: True, 0x11: False,
+              0x03: True, 0x05: True, 0x09: True}
+    got = {
+        attributes: core.saver_has_the_screen(attributes)
+        for attributes in wanted
+    }
+    bad = {hex(key): got[key] for key in wanted if got[key] != wanted[key]}
+    return not bad, bad
+
+
 def check_title_choices():
     """Changing the skill on the title must redraw its lines, not all."""
     game = Game()
@@ -823,6 +1007,13 @@ def check_title_choices():
 
 CHECKS["title_choices"] = check_title_choices
 CHECKS["menus"] = check_menus
+CHECKS["draft"] = check_draft
+CHECKS["twinkle"] = check_twinkle
+CHECKS["title_steam"] = check_title_steam
+CHECKS["pause_escape"] = check_pause_escape
+CHECKS["pause_hint"] = check_pause_hint
+CHECKS["lanterns"] = check_lanterns
+CHECKS["screen_saver"] = check_screen_saver
 CHECKS["version"] = check_version
 CHECKS["clean_game"] = check_clean_game
 CHECKS["hud"] = check_hud

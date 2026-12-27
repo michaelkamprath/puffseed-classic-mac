@@ -227,6 +227,7 @@ const unsigned char *ps_edge_commands(int side, int is_open);
 
 typedef struct {
     /* what the game is doing */
+    unsigned long frame_count;  /* all frames since the start, any mode */
     unsigned char mode;
     unsigned char quit;         /* escape on the title: leave the game */
     short mode_timer;

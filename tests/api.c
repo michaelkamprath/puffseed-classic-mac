@@ -1,5 +1,6 @@
 /* A window into the game for the tests. See api.h. */
 
+#include "../mac/screen_saver.h"
 #include <stdlib.h>
 
 #include "api.h"
@@ -147,4 +148,10 @@ int ps_test_dirty(const ps_screen *screen, int index, int part)
     case 2: return rect->right;
     default: return rect->bottom;
     }
+}
+
+/* the Mac layer's reading of a screen saver's answer to Gestalt */
+int ps_test_saver_has_the_screen(long attributes)
+{
+    return saver_has_the_screen(attributes);
 }

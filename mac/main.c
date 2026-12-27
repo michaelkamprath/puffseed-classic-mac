@@ -35,25 +35,9 @@
 
 #include "../core/puffseed.h"
 #include "../core/render.h"
+#include "screen_saver.h"
 
 #define TICKS_PER_FRAME 2
-/*
- * What a screen saver tells through Gestalt. After Dark 2.0 began it
- * and others follow it (Basic Black, DarkSide, Sleeper...): the
- * selector 'SAVR' answers with these bits.
- */
-#define SCREEN_SAVER_ATTRIBUTES 'SAVR'
-#define SAVER_ASLEEP (1L << 1)          /* it has the screen now */
-#define SAVER_DEMO_MODE (1L << 2)       /* asleep, as a demonstration */
-#define SAVER_PASSWORD_MODE (1L << 3)   /* asleep, behind a password */
-#define SAVER_FORBIDS_DRAWING (1L << 4)  /* applications must not draw */
-/*
- * The real Classic II with After Dark answered 0x01 while awake, 0x13
- * while asleep and for a moment 0x11 around that.
- */
-#define SAVER_HAS_THE_SCREEN \
-    (SAVER_ASLEEP | SAVER_DEMO_MODE | SAVER_PASSWORD_MODE \
-     | SAVER_FORBIDS_DRAWING)
 #define MOST_FRAMES_AT_ONCE 3   /* when the drawing cannot keep up */
 
 /* Low-memory globals, used directly so that old headers suffice. */
@@ -247,7 +231,7 @@ static Boolean screen_saver_is_asleep(void)
         return false;
     if (Gestalt(SCREEN_SAVER_ATTRIBUTES, &attributes) != noErr)
         return false;
-    return (attributes & SAVER_HAS_THE_SCREEN) != 0;
+    return saver_has_the_screen(attributes);
 }
 
 /* Copies a part of the game's bitmap to the screen. */
@@ -408,10 +392,14 @@ static void set_menu_bar_hidden(Boolean hidden)
                 LOW_MEM_GRAY_REGION);
         LOW_MEM_MBAR_HEIGHT = menu_bar_height;
     }
-    /* showing the window again makes it cover the new desktop */
-    HideWindow(game_window);
-    ShowWindow(game_window);
-    SelectWindow(game_window);
+    /*
+     * The window covers the whole screen already; only what is visible
+     * of it has to be worked out anew. Hiding the window and showing it
+     * again did that too, but it showed the desktop and then a white
+     * window for a moment. The game draws the whole picture itself when
+     * it goes from the title to a room or back.
+     */
+    CalcVis((WindowPeek)game_window);
     if (!hidden)
         DrawMenuBar();
 }

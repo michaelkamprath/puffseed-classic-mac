@@ -116,6 +116,9 @@ def unit_rect(left, top, right, bottom):
             int(right * 1.28) + 3, int(28 + (bottom - 16) * 1.4) + 3)
 
 
+FLASH_SHOTS = 24
+
+
 def check_setup(name):
     """Run all checks on one setup; return the failures."""
     setup = emu_test.SETUPS[name]
@@ -139,8 +142,13 @@ def check_setup(name):
         holds += [(ready + 13, ready + 14, "Command"),
                   (ready + 13.3, ready + 13.6, "q  Q")]
         shots.append(ready + 18)
-    pictures = [
-        read_png(path) for path in emu_test.run_setup(name, shots, holds)]
+    # many pictures while the title gives way to the first room
+    flash_shots = [ready + 4 + index / 30 for index in range(FLASH_SHOTS)]
+    by_time = dict(zip(
+        sorted(shots + flash_shots),
+        emu_test.run_setup(name, shots + flash_shots, holds)))
+    pictures = [read_png(by_time[shot]) for shot in shots]
+    flashes = [read_png(by_time[shot]) for shot in flash_shots]
     title, tapped, first, second = pictures[:4]
     failures = []
     if quits:
@@ -148,6 +156,16 @@ def check_setup(name):
         white = sum(sum(row) for row in pictures[4][MENU_BAR:])
         if white < 0.3 * core.WIDTH * (core.HEIGHT - MENU_BAR):
             failures.append("quit: the game is still there after Command-Q")
+
+    # from the title to the room, the screen must never flash white:
+    # both are mostly black
+    brightest = max(
+        sum(sum(row) for row in picture[MENU_BAR:])
+        for picture in flashes)
+    share = brightest / (core.WIDTH * (core.HEIGHT - MENU_BAR))
+    if share > 0.3:
+        failures.append(f"flash: {share:.0%} of the screen was white "
+                        "while the game started")
 
     # the title: only the creatures may differ
     game = core.Game()
@@ -168,6 +186,7 @@ def check_setup(name):
         unit_rect(120, 16, 136, 240),   # the two columns of steam
         unit_rect(336, 16, 352, 240),
         unit_rect(328, 40, 344, 56),    # the mote
+        (253, 59, 269, 74),             # the lantern's flame, in pixels
     ]
     stuck = (differences(first, room, STATUS_LINE, masks)
              & differences(second, room, STATUS_LINE, masks))

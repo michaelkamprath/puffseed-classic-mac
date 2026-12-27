@@ -17,7 +17,7 @@ Everything here was tested on this computer and in emulated Macs only, except fo
 | Left / Right, or A / D | drift |
 | Space, Up, W or Return | puff upwards (steam, motes and the bed refill your puffs) |
 | Down or S | fold and dive |
-| P | pause |
+| P | pause; P or Space resumes |
 | Esc | to the title screen, and from there out of the game |
 | Command-Q | quit |
 | Command-S | sound on or off |
@@ -27,7 +27,7 @@ On the title screen, left and right choose the difficulty: 8 puffs on easy, 6 on
 
 Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The levels are those of the original; see its README.
 
-The menu bar is there on the title screen and hidden while a game is on. The game pauses when it is switched to the background. The best score of each difficulty, the difficulty and the sound setting are kept in the file "Puffseed Preferences" in the System Folder.
+The menu bar is there on the title screen and hidden while a game is on. The game pauses when it is switched to the background or when a screen saver takes the screen. The best score of each difficulty, the difficulty and the sound setting are kept in the file "Puffseed Preferences" in the System Folder.
 
 ## How the port was made
 

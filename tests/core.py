@@ -81,6 +81,7 @@ _library.ps_test_screen_free.argtypes = [ctypes.c_void_p]
 _library.ps_render.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 _library.ps_test_bitmap.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _library.ps_test_bitmap.restype = ctypes.POINTER(ctypes.c_ushort)
+_library.ps_test_saver_has_the_screen.argtypes = [ctypes.c_long]
 _library.ps_test_dirty_count.argtypes = [ctypes.c_void_p]
 _library.ps_test_dirty.argtypes = [
     ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
@@ -202,3 +203,8 @@ class Game:
             tuple(self.get("ZONE", index * 5 + part) for part in range(5))
             for index in range(self.zone_count)
         ]
+
+
+def saver_has_the_screen(attributes):
+    """Return how the Mac layer reads a screen saver's answer."""
+    return bool(_library.ps_test_saver_has_the_screen(attributes))

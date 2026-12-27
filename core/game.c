@@ -138,23 +138,36 @@ static ps_object *new_object(ps_game *game, int type, long x, long y,
 static void run_room(ps_game *game, const unsigned char *room,
                      int with_objects);
 
+/* a wisp more for each of these units of height; rooms have all three */
+#define SHORT_STEAM 60
+
 static void add_steam(ps_game *game, const unsigned char *a)
 {
     int top = a[1];
-    int highest = a[2] - 22;
+    /*
+     * Where a wisp starts again. With a vent in the room it starts
+     * inside the vent's mouth, and the renderer draws the near side of
+     * the vent over it, so that it rises out of the pipe. The seed is
+     * lifted by the zone, not by the wisps.
+     */
+    int highest = a[2] < 239 ? a[2] - 16 : a[2] - 22;
     int quarter = (highest - top) >> 2;
     long x = a[0] * 8 + 8;
     ps_object *wisp;
 
     add_zone(game, PS_ZONE_STEAM, a[0] * 4, a[0] * 4 + 15, a[1], a[2]);
-    /* three wisps, spread out */
+    /* three wisps, spread out; a short column has fewer */
     wisp = new_object(game, PS_OBJECT_STEAM, x, top, 8, 10);
     wisp->limit_low = (short)top;
     wisp->limit_high = (short)highest;
+    if (highest - top < SHORT_STEAM)
+        return;
     wisp = new_object(game, PS_OBJECT_STEAM, x, top + 2 * quarter, 8, 10);
     wisp->limit_low = (short)top;
     wisp->limit_high = (short)highest;
     wisp->age = 5 * PS_ONE;
+    if (highest - top < 2 * SHORT_STEAM)
+        return;
     wisp = new_object(game, PS_OBJECT_STEAM, x, highest - quarter, 8, 10);
     wisp->limit_low = (short)top;
     wisp->limit_high = (short)highest;
@@ -1146,6 +1159,10 @@ static void play_frame(ps_game *game)
 
 static void paused_frame(ps_game *game)
 {
+    if (game->input_pressed & PS_KEY_ESCAPE) {
+        show_title(game);
+        return;
+    }
     if (!(game->input_pressed & (PS_KEY_PAUSE | PS_KEY_FIRE)))
         return;
     game->input_pressed = 0;
@@ -1167,6 +1184,7 @@ void ps_start(ps_game *game)
 void ps_frame(ps_game *game, unsigned keys_held, int digit)
 {
     game->sound_count = 0;
+    game->frame_count++;
     /* up works like fire */
     if (keys_held & PS_KEY_UP)
         keys_held |= PS_KEY_FIRE;

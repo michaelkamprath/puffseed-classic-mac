@@ -25,6 +25,12 @@
 
 #define PS_MAX_DIRTY 72
 #define PS_MAX_DRAWN 32
+#define PS_MAX_LAMPS 6          /* in a room; more stay still */
+#define PS_MAX_VENTS 6
+#define PS_FLAME_SHAPES 6
+#define PS_MAX_DRAFTS 4
+#define PS_SKY_STARS 5          /* large stars in the sky's tile */
+#define PS_MAX_STARS 60         /* of them on the screen */
 
 /* A sprite or picture: rows of pairs of words, mask then data. */
 typedef struct {
@@ -35,6 +41,9 @@ typedef struct {
 
 extern const ps_art ps_sprites[];       /* by SPRITE_... */
 extern const ps_art ps_pictures[];      /* by PIC_... */
+extern const ps_art ps_flames[];        /* PS_FLAME_SHAPES of them */
+extern const ps_art ps_vent_front;      /* the near side of a vent */
+extern const unsigned char ps_sky_stars[][2];   /* PS_SKY_STARS of them */
 extern const unsigned short *const ps_tiles[];  /* 8 words x 112 rows */
 extern const unsigned short ps_patterns[][16];
 extern const unsigned char ps_font_small[64][8];
@@ -51,6 +60,13 @@ typedef struct {
     short bottom;
 } ps_rect;
 
+/* A lantern of the room: where it is and which flame it shows. */
+typedef struct {
+    short left;
+    short top;
+    unsigned char shape;
+} ps_lamp;
+
 typedef struct {
     unsigned short background[PS_SCREEN_WORDS];     /* without sprites */
     unsigned short work[PS_SCREEN_WORDS];           /* what is shown */
@@ -63,6 +79,18 @@ typedef struct {
     unsigned char is_fresh;     /* nothing was drawn yet */
     unsigned short room_serial;
     short decal_count;
+    short lamp_count;
+    ps_lamp lamps[PS_MAX_LAMPS];
+    short vent_count;
+    ps_rect vents[PS_MAX_VENTS];
+    short draft_count;
+    ps_rect drafts[PS_MAX_DRAFTS];
+    unsigned char draft_to_left[PS_MAX_DRAFTS];
+    unsigned char has_sky;      /* the room's backdrop is the night sky */
+    unsigned char twinkle_size; /* 0: no star is larger than it was */
+    short twinkle_star;         /* the one that is, of stars[] */
+    short star_count;           /* large stars with nothing on them */
+    short stars[PS_MAX_STARS][2];   /* their middles */
     unsigned char hud[8];
     unsigned short hud_score;
     unsigned char title_difficulty;

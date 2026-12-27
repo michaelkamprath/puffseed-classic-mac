@@ -219,7 +219,7 @@ for number, (reach, phase) in enumerate(((3, 0), (4, 1.6), (5, 3.2))):
         for k in (0, 0.7):
             canvas.dot(x, 2 + k + 1.8 * math.sin(x * 0.8 + phase))
             canvas.dot(x + 1, 6 + k + 1.8 * math.sin(x * 0.8 + phase + 2))
-    emit(f"steam{number}", canvas, "none")
+    emit(f"steam{number}", canvas)      # with a black edge
 
 # ---- clockwork beetle ----
 for number in (0, 1):
@@ -264,21 +264,62 @@ for number in (0, 1):
     moths.append(canvas)
 
 # ---- spider, drip, sun mote, cog ----
+# The spider hangs head down: a round back with an hourglass on it, a
+# small head with eyes and fangs, four legs on each side. It is drawn
+# as its right half and mirrored, so that it is the same on both
+# sides; its thread, two pixels wide like the one in the room, is in
+# the middle. All of this is in pixels.
+SPIDER_WIDTH, SPIDER_HEIGHT = 30, 23
+SPIDER_THREAD = SPIDER_WIDTH // 2 - 1       # its left column
+
+
+def spider(pose):
+    """Return the spider with its legs in one of two poses."""
+    right = {}      # (x from the middle, y): 1 white, 0 black
+    back_y, back_rx, back_ry = 8.0, 7.6, 6.6
+    head_y, head_rx, head_ry = 17.5, 3.4, 2.9
+
+    def line(x0, y0, x1, y1):
+        steps = int(max(abs(x1 - x0), abs(y1 - y0), 1) * 2)
+        for i in range(steps + 1):
+            right[(round(x0 + (x1 - x0) * i / steps),
+                   round(y0 + (y1 - y0) * i / steps))] = 1
+
+    for leg in range(4):
+        sway = (1 if leg & 1 else -1) * pose
+        knee_x, knee_y = 11 + (leg & 1), 2.5 + 3.9 * leg + sway
+        line(2, 15.5, knee_x, knee_y)
+        line(knee_x, knee_y, 14, knee_y + 3.2 + 0.7 * leg)
+    for y in range(SPIDER_HEIGHT):
+        for x in range(SPIDER_WIDTH // 2):
+            across, down = (x + 0.5) / back_rx, (y - back_y) / back_ry
+            if across ** 2 + down ** 2 <= 1:
+                rim = (((x + 0.5) / (back_rx - 1.3)) ** 2
+                       + ((y - back_y) / (back_ry - 1.3)) ** 2) > 1
+                row = abs(y - round(back_y))
+                # the hourglass: two triangles, tip to tip, on black
+                mark = row <= 3 and x < row + 1
+                around = row <= 4 and x < row + 2
+                right[(x, y)] = 1 if rim or mark else (
+                    0 if around else half(x, y))
+            across, down = (x + 0.5) / head_rx, (y - head_y) / head_ry
+            if across ** 2 + down ** 2 <= 1:
+                right[(x, y)] = 1
+    right[(1, 18)] = 0      # eye
+    right[(1, 21)] = 1      # fang
+    for y in range(3):      # the thread reaches its back
+        right[(0, y)] = 1
+    canvas = Canvas(0, 0)
+    canvas.width, canvas.height = SPIDER_WIDTH, SPIDER_HEIGHT
+    for (x, y), value in right.items():
+        if 0 <= y < SPIDER_HEIGHT:
+            canvas.put(SPIDER_WIDTH // 2 + x, y, value)
+            canvas.put(SPIDER_WIDTH // 2 - 1 - x, y, value)
+    return canvas
+
+
 for number in (0, 1):
-    canvas = Canvas(24, 16)
-    canvas.line(11.5, 0, 11.5, 4)
-    for side in (-1, 1):
-        for i in range(4):
-            knee_x = 11.5 + side * (7 + (i & 1))
-            knee_y = 3 + i * 3 + (number if i & 1 else -number)
-            canvas.line(11.5 + side * 3, 8, knee_x, knee_y)
-            canvas.line(knee_x, knee_y, 11.5 + side * 11, knee_y + 3)
-    canvas.ellipse(11.5, 8.5, 5, 5, solid)
-    canvas.box(9, 9, 2, 2, 0)
-    canvas.box(13, 9, 2, 2, 0)
-    canvas.dot(11.5, 6, 0)      # the mark on its back
-    canvas.dot(11.5, 5.3, 0)
-    emit(f"spider{number}", canvas)
+    emit(f"spider{number}", spider(number))
 for number, radius in enumerate((1.2, 2.2, 3)):
     canvas = Canvas(8, 10)
     canvas.ellipse(3.5, 9 - radius - (3 if number < 2 else 0), radius,
@@ -331,14 +372,53 @@ emit("cog_top", cogs[0].rows(0, COG_SPLIT))
 emit("cog_bottom", cogs[0].rows(COG_SPLIT, cogs[0].height - COG_SPLIT))
 
 # ---- scenery ----
-# steam vent
-canvas = Canvas(32, 12)
-canvas.frame(4, 0, 24, 4, 1)
-canvas.frame(8, 3, 16, 9, half)
-canvas.box(7, 1, 18, 1, 0)
-for x in (11, 15.5, 20):
-    canvas.line(x, 5, x, 10, 0)     # its grille
+# steam vent: a pipe that comes up through the floor, seen a little
+# from above. A wisp rises out of its mouth, in front of the far side
+# of the rim and behind the near side, so the near side with the pipe
+# below it is a picture of its own that is drawn over the wisp.
+VENT_CENTRE_X, VENT_CENTRE_Y = 20, 6     # of its mouth, in pixels
+
+
+def vent_part(near):
+    """Return the far half of the vent's rim, or the near half and pipe."""
+    canvas = Canvas(32, 18)
+
+    def within(x, y, radius_x, radius_y):
+        return (((x - VENT_CENTRE_X) / radius_x) ** 2
+                + ((y - VENT_CENTRE_Y) / radius_y) ** 2) <= 1
+
+    for y in range(canvas.height):
+        for x in range(canvas.width):
+            rim = within(x, y, 18.5, 5.6)
+            mouth = within(x, y, 15.2, 3.3)
+            if rim and (y > VENT_CENTRE_Y) == near:
+                if not mouth:
+                    canvas.put(x, y)
+                elif not near:      # the far wall inside, then the dark
+                    canvas.put(x, y, half(x, y)
+                               if y >= VENT_CENTRE_Y - 1 else 0)
+            if rim or not near or y <= VENT_CENTRE_Y or not 4 <= x <= 36:
+                continue
+            if within(x, y - 1, 18.5, 5.6):
+                canvas.put(x, y, 0)             # the rim's shadow
+            elif x in (4, 36) or x in (7, 8):
+                canvas.put(x, y)                # its sides, and a gleam
+            else:
+                canvas.put(x, y, half(x, y) if x >= 26 else 0)
+    return canvas
+
+
+canvas = vent_part(False)
+front = vent_part(True)
+for x in range(canvas.width):       # the dark of the mouth's near part
+    for y in range(VENT_CENTRE_Y + 1, canvas.height):
+        if ((x - VENT_CENTRE_X) / 15.2) ** 2 + (
+                (y - VENT_CENTRE_Y) / 3.3) ** 2 <= 1:
+            canvas.put(x, y, 0)
+canvas.ink |= front.ink
+canvas.dark = (canvas.dark | front.dark) - canvas.ink
 emit("vent", canvas)
+emit("vent_front", front, "none")
 for name, up in (("thorn", 1), ("hang", 0)):
     canvas = Canvas(16, 16)
 
@@ -393,19 +473,66 @@ canvas.line(14, 4, 20, 4)
 canvas.line(14, 4, 12, 8)
 canvas.line(20, 4, 22, 8)
 emit("can", canvas)
-# hanging lantern
-canvas = Canvas(24, 32)
-canvas.line(11, 0, 11, 7)
-canvas.line(5, 11, 11, 7)
-canvas.line(17, 11, 11, 7)
-canvas.frame(4, 11, 15, 3, 1)
-canvas.frame(5, 14, 13, 13, 0)
-canvas.ellipse(11, 21, 3, 5, solid)
-canvas.ellipse(11, 21.5, 1.3, 2.6, half, edge=half)     # the flame's heart
-canvas.line(8, 14.5, 8, 26, 1)      # bars of its cage
-canvas.line(14.3, 14.5, 14.3, 26, 1)
-canvas.frame(3, 27, 17, 3, 1)
-emit("lamp", canvas)
+# hanging lantern: clear glass around a flame. The flame flickers, so
+# the inside of the glass is also drawn apart, once for each shape of
+# the flame; the renderer puts those into the lamp.
+FLAME_LEFT, FLAME_TOP, FLAME_WIDTH, FLAME_HEIGHT = 8, 20, 16, 15  # pixels
+FLAME_SHAPES = [    # height in pixels, widest half width, lean of the tip
+    (12, 2.6, 0.0), (10, 2.9, -1.6), (11, 2.6, 1.4), (8, 3.2, 0.4),
+    (13, 2.3, -0.6), (9, 3.0, 1.0),
+]
+
+
+def lantern(shape):
+    """Return the lamp with its flame in one of its shapes."""
+    canvas = Canvas(24, 32)
+
+    def box(left, top, right, bottom, value=1):
+        for y in range(top, bottom + 1):
+            for x in range(left, right + 1):
+                canvas.put(x, y, value)
+
+    for y in range(10):             # chain
+        if y % 3 != 2:
+            canvas.put(15, y)
+    box(8, 13, 22, 14, 0)
+    for step in range(10):          # hanger
+        canvas.put(15 - step, 10 + (step + 1) // 2)
+        canvas.put(15 + step, 10 + (step + 1) // 2)
+    box(5, 15, 25, 18)              # cap
+    box(7, 17, 23, 17, 0)
+    box(7, 19, 23, 37)              # glass
+    box(8, 20, 22, 36, 0)
+    box(4, 38, 26, 41)              # base
+    box(6, 40, 24, 40, 0)
+    box(9, 42, 21, 43)
+    box(13, 35, 17, 36)             # burner
+    canvas.put(15, 34)
+    box(9, 22, 9, 27)               # a gleam on the glass
+    canvas.put(10, 21)
+    height, widest, lean = FLAME_SHAPES[shape]
+    for row in range(height):
+        rise = row / (height - 1)   # 0 at the base, 1 at the tip
+        width = max(0.4, widest * math.sin(
+            math.pi * (0.1 + 0.9 * rise ** 0.7)))
+        centre = 15 + lean * rise ** 1.6
+        for x in range(round(centre - width), round(centre + width) + 1):
+            if 11 <= x <= 21:
+                canvas.put(x, 33 - row)
+        if 1 <= row <= max(2, height // 3) and width > 1.6:
+            canvas.put(round(centre), 33 - row, 0)      # its dark heart
+    return canvas
+
+
+emit("lamp", lantern(0))
+for number in range(len(FLAME_SHAPES)):
+    whole = lantern(number)
+    canvas = Canvas(0, 0)
+    canvas.width, canvas.height = FLAME_WIDTH, FLAME_HEIGHT
+    for y in range(FLAME_HEIGHT):
+        for x in range(FLAME_WIDTH):
+            canvas.put(x, y, (x + FLAME_LEFT, y + FLAME_TOP) in whole.ink)
+    emit(f"flame{number}", canvas, "none")
 # telescope on a tripod
 canvas = Canvas(40, 32)
 for i in range(-12, 13):
@@ -754,6 +881,7 @@ PICTURES = [
     "vent", "thorn", "hang", "bud", "opening", "bloom",
     "cog_top", "cog_bottom", "moth0",
 ]
+FLAMES = [f"flame{number}" for number in range(len(FLAME_SHAPES))]
 TILES = ["pane", "brick", "sky", "pipe", "clock", "chart"]
 
 
@@ -783,12 +911,20 @@ def write_source():
             out += words(row)
         out.append("};")
     sizes = {name: (width, height) for name, width, height, _ in art}
-    for table, names in (("ps_sprites", SPRITES), ("ps_pictures", PICTURES)):
+    for table, names in (("ps_sprites", SPRITES), ("ps_pictures", PICTURES),
+                         ("ps_flames", FLAMES)):
         out.append(f"const ps_art {table}[] = {{")
         for name in names:
             width, height = sizes[name]
             out.append(f"    {{ {width}, {height}, {name}_rows }},")
         out.append("};")
+    width, height = sizes["vent_front"]
+    out.append("const ps_art ps_vent_front = "
+               f"{{ {width}, {height}, vent_front_rows }};")
+    out.append("/* the large stars of the sky: column and row in its tile */")
+    out.append("const unsigned char ps_sky_stars[][2] = {")
+    out += [f"    {{ {x}, {y} }}," for x, y in STARS[::5]]
+    out.append("};")
     out.append("const unsigned short *const ps_tiles[] = {")
     out += [f"    {name}_tile," for name in TILES]
     out.append("};")
@@ -857,10 +993,33 @@ def write_sheet(path):
     write_png(path, width * 2, height * 2, pixels)
 
 
+SMALL_SEED = [
+    "..#...#...#..",
+    "...#..#..#...",
+    "#...#.#.#...#",
+    ".##..###..##.",
+    "...#######...",
+    "......#......",
+    "......#......",
+    "......#......",
+    ".....###.....",
+    ".....###.....",
+    ".....###.....",
+    "......#......",
+]
+
+
 def write_icon():
-    """Write mac/icon.r: the seed in a night sky, 32 x 32, and its mask."""
-    disc = {(x, y) for x in range(32) for y in range(32)
-            if (x - 15.5) ** 2 + (y - 15.5) ** 2 <= 15.6 ** 2}
+    """Write mac/icon.r: the seed on a grey disc, 32 x 32, and its mask.
+
+    The disc has a black rim of two pixels, and the seed is white with a
+    black edge of one pixel, so it stands out from the grey.
+    """
+    def within(radius):
+        return {(x, y) for x in range(32) for y in range(32)
+                if (x - 15.5) ** 2 + (y - 15.5) ** 2 <= radius ** 2}
+
+    disc, inside = within(15.6), within(13.6)
     white = set()
 
     def line(x0, y0, x1, y1):
@@ -869,21 +1028,24 @@ def write_icon():
             white.add((int(round(x0 + (x1 - x0) * i / steps)),
                        int(round(y0 + (y1 - y0) * i / steps))))
 
-    for i in range(7):      # the tuft
-        angle = math.radians(-90 + (i - 3) * 24)
-        end_x = 15.5 + math.cos(angle) * 9.5
-        end_y = 14 + math.sin(angle) * 8.5
-        line(15.5, 14, end_x, end_y)
-        white.add((int(round(end_x - 1)), int(round(end_y))))
-        white.add((int(round(end_x + 1)), int(round(end_y))))
+    for i in range(5):      # the tuft: five hairs with a tip each
+        angle = math.radians(-90 + (i - 2) * 33)
+        end_x = int(round(15.5 + math.cos(angle) * 9))
+        end_y = int(round(14.5 + math.sin(angle) * 8.5))
+        line(15.5, 14.5, end_x, end_y)
+        white |= {(end_x + dx, end_y + dy) for dx in (-1, 0, 1)
+                  for dy in (-1, 0, 1)} - {
+            (end_x - 1, end_y - 1), (end_x + 1, end_y - 1)}
     line(15, 14, 15, 21)
     line(16, 14, 16, 21)
     for x in range(14, 18):     # the seed
         for y in range(21, 27):
             if (x, y) not in ((14, 21), (17, 21), (14, 26), (17, 26)):
                 white.add((x, y))
-    white |= {(6, 20), (25, 19), (9, 25), (23, 25), (21, 9), (8, 12)}  # stars
-    black = disc - white
+    edge = {(x + dx, y + dy) for x, y in white for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)} - white
+    grey = {(x, y) for x, y in inside if (x + y) & 1}
+    black = ((disc - inside) | edge | (grey - white)) & disc
 
     def rows(points):
         """Return each row of the icon as eight hexadecimal digits."""
@@ -900,6 +1062,21 @@ def write_icon():
     ]
     lines += [f'    $"{row}"' for row in rows(black)]
     lines += [f'    $"{row}"' for row in rows(disc)]
+    lines += ["};", ""]
+    # The small icon, for the application menu and the Finder's lists:
+    # the seed alone, black, because a disc of 16 pixels leaves it no
+    # room. Its mask is one pixel wider, a white edge on any ground.
+    small = {(x + 1, y + 2) for y, row in enumerate(SMALL_SEED)
+             for x, dot in enumerate(row) if dot == "#"}
+    cover = {(x + dx, y + dy) for x, y in small for dx in (-1, 0, 1)
+             for dy in (-1, 0, 1)}
+    lines.append("data 'ics#' (128) {")
+    for points in (small, cover):
+        lines += [
+            '    $"%04X"' % sum(1 << (15 - x) for x in range(16)
+                              if (x, y) in points)
+            for y in range(16)
+        ]
     lines += ["};", ""]
     with open(os.path.join(ROOT, "mac", "icon.r"), "w") as file:
         file.write("\n".join(lines))

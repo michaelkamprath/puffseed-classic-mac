@@ -11,6 +11,8 @@
  * "work", and the areas that changed are listed for the caller.
  */
 
+#include <stddef.h>
+
 #include "render.h"
 
 #define SMALL 0
@@ -404,7 +406,7 @@ static void draw_command(unsigned short *bitmap, const ps_game *game,
             draw_picture(bitmap, PIC_VENT, a[0] * 8, a[2] - 11);
         break;
     case C_DRAFT:
-        fill(bitmap, area_rect(a + 1), ps_patterns[PATTERN_DRAFT]);
+        /* nothing that stands still: draw_dust shows it each frame */
         break;
     case C_SPIDER:
         area[0] = a[0];
@@ -584,14 +586,53 @@ static void draw_sprite(ps_screen *screen, int sprite, long x, long y)
     add_drawn(screen, art_rect(art, left, top, art->height));
 }
 
-/* a line of text in a framed box, in the middle of the screen */
-static void draw_message(ps_screen *screen, int y, const char *text)
+#define SPIDER_THREAD 14        /* the column of its thread in its sprite */
+
+static void draw_object(ps_screen *screen, const ps_object *object)
+{
+    const ps_art *art = &ps_sprites[object->sprite % SPRITE_COUNT];
+    int left = fixed_x(object->x);
+    int top = fixed_y(object->y);
+
+    if (object->type == PS_OBJECT_SPIDER) {
+        /*
+         * Exactly on the thread of its column, as draw_chain draws it:
+         * the rounding of pixels would put it a pixel beside it in
+         * some columns.
+         */
+        int column = (int)(object->x / PS_ONE) / 8 + 1;
+
+        left = (unit_x(column * 8) + unit_x((column + 1) * 8)) / 2 - 1
+            - SPIDER_THREAD;
+    }
+    blit(screen->work, art, left, top, 0, art->height);
+    add_drawn(screen, art_rect(art, left, top, art->height));
+}
+
+/*
+ * A line of text in a framed box, in the middle of the screen. A hint
+ * is a second line below it, in small letters; NULL for none.
+ */
+static void draw_message(ps_screen *screen, int y, const char *text,
+                         const char *hint)
 {
     int x = centred(text, LARGE);
     ps_rect box = make_rect(x - 8, y - 5,
                             x + text_width(text, LARGE) + 6, y + 20);
 
-    fill_black(screen->work, box);
+    if (hint) {
+        int hint_x = centred(hint, SMALL);
+
+        if (hint_x - 8 < box.left) {
+            box.left = (short)(hint_x - 8);
+            box.right = (short)(hint_x + text_width(hint, SMALL) + 7);
+        }
+        box.bottom = (short)(box.bottom + SMALL_HEIGHT + 5);
+        fill_black(screen->work, box);
+        draw_text(screen->work, hint_x, y + 21, hint, SMALL);
+    } else {
+        fill_black(screen->work, box);
+    }
     frame(screen->work, box);
     draw_text(screen->work, x, y, text, LARGE);
     add_drawn(screen, box);
@@ -621,31 +662,32 @@ static void draw_messages(ps_screen *screen, const ps_game *game)
 
     switch (game->message) {
     case PS_MESSAGE_BED_NEEDS:
-        draw_message(screen, unit_y(72), "THE BED NEEDS MORE LIGHT");
+        draw_message(screen, unit_y(72), "THE BED NEEDS MORE LIGHT", NULL);
         break;
     case PS_MESSAGE_PAUSED:
-        draw_message(screen, unit_y(104), "PAUSED");
+        draw_message(screen, unit_y(104), "PAUSED",
+                     "PRESS SPACE OR P TO RESUME");
         break;
     case PS_MESSAGE_GAME_OVER:
-        draw_message(screen, unit_y(104), "NO SEEDS LEFT");
+        draw_message(screen, unit_y(104), "NO SEEDS LEFT", NULL);
         break;
     case PS_MESSAGE_ROOTED:
-        draw_message(screen, unit_y(86), "YOUR SEED TAKES ROOT");
+        draw_message(screen, unit_y(86), "YOUR SEED TAKES ROOT", NULL);
         if (game->message_level < ps_level_count) {
             next_level_text(text, game->message_level);
-            draw_message(screen, unit_y(105), text);
+            draw_message(screen, unit_y(105), text, NULL);
         }
         break;
     case PS_MESSAGE_WON:
-        draw_message(screen, unit_y(86), "THE WHOLE GARDEN BLOOMS");
+        draw_message(screen, unit_y(86), "THE WHOLE GARDEN BLOOMS", NULL);
         draw_message(screen, unit_y(105),
-                     "FROM ONE SEED, A GARDEN AGAIN.");
+                     "FROM ONE SEED, A GARDEN AGAIN.", NULL);
         break;
     default:
         break;
     }
     if (game->prompt)
-        draw_message(screen, unit_y(126), "PRESS SPACE");
+        draw_message(screen, unit_y(126), "PRESS SPACE", NULL);
 }
 
 /*
@@ -802,6 +844,310 @@ void ps_screen_start(ps_screen *screen)
     screen->is_fresh = 1;
 }
 
+/*
+ * Flames. A lantern is a picture of the room, but its flame flickers:
+ * the inside of its glass is drawn anew, into the background, each
+ * time the flame takes another shape. That is every few frames, by the
+ * game's own count of frames, so that a picture drawn from scratch
+ * shows the same flame. The lanterns of a room are some steps apart in
+ * flame_order, which has no shape at the same place 5 or 10 steps on:
+ * neighbours never show the same flame.
+ */
+#define FLAME_LEFT 8            /* of the glass's inside, in the lamp */
+#define FLAME_TOP 20
+#define FLAME_FRAMES 4          /* frames that a shape stays */
+#define FLAME_STEPS_APART 5
+
+static const unsigned char flame_order[16] = {
+    1, 5, 1, 2, 1, 0, 3, 4, 0, 3, 2, 4, 0, 5, 4, 5
+};
+
+static int flame_shape(const ps_game *game, int lamp)
+{
+    unsigned long step = game->frame_count / FLAME_FRAMES
+        + (unsigned long)lamp * FLAME_STEPS_APART;
+
+    return flame_order[step & 15] % PS_FLAME_SHAPES;
+}
+
+static ps_rect draw_flame(ps_screen *screen, int lamp, int shape)
+{
+    const ps_art *art = &ps_flames[shape];
+    int left = screen->lamps[lamp].left + FLAME_LEFT;
+    int top = screen->lamps[lamp].top + FLAME_TOP;
+
+    blit(screen->background, art, left, top, 0, art->height);
+    screen->lamps[lamp].shape = (unsigned char)shape;
+    return art_rect(art, left, top, art->height);
+}
+
+/*
+ * Finds the lanterns and the steam vents of the room, which the
+ * renderer draws more of than their pictures. It reads the room as
+ * draw_room does; the walls of C_EDGES have neither.
+ */
+static void note_scenery(ps_screen *screen, const ps_game *game)
+{
+    const unsigned char *room = game->room;
+
+    screen->lamp_count = 0;
+    screen->vent_count = 0;
+    screen->draft_count = 0;
+    screen->has_sky = 0;
+    if (!room)
+        return;
+    for (;;) {
+        int command = *room++;
+
+        if (command == C_END || command >= C_COMMAND_COUNT)
+            return;
+        if (command == C_ONLY && room[0] != game->difficulty)
+            return;
+        if (command == C_BACK)
+            screen->has_sky = room[0] % TILE_COUNT == TILE_SKY;
+        if (command == C_PIC && room[0] % PIC_COUNT == PIC_LAMP
+                && screen->lamp_count < PS_MAX_LAMPS) {
+            ps_lamp *lamp = &screen->lamps[screen->lamp_count++];
+
+            lamp->left = (short)unit_x(room[1] * 8);
+            lamp->top = (short)unit_y(room[2]);
+        }
+        if (command == C_DRAFT && screen->draft_count < PS_MAX_DRAFTS) {
+            screen->draft_to_left[screen->draft_count] =
+                (room[0] & PS_ZONE_LEFT) != 0;
+            screen->drafts[screen->draft_count++] = area_rect(room + 1);
+        }
+        if (command == C_STEAM && room[2] < 239
+                && screen->vent_count < PS_MAX_VENTS) {
+            const ps_art *art = &ps_pictures[PIC_VENT];
+            int left = unit_x(room[0] * 8);
+            int top = unit_y(room[2] - 11 + picture_height[PIC_VENT])
+                - art->height;
+
+            screen->vents[screen->vent_count++] =
+                art_rect(art, left, top, art->height);
+        }
+        room += ps_command_arguments[command];
+    }
+}
+
+/*
+ * Dust. A draft is a current of air that pushes the seed sideways, and
+ * it shows as dust that blows the same way: specks of one to three
+ * pixels at different speeds, each bobbing a little. Where a speck is
+ * follows from the game's count of frames alone, like the flames.
+ *
+ * The specks are drawn over the room like sprites, behind all of them.
+ * The whole area of the draft counts as drawn, so it is restored and
+ * shown each frame; that is far cheaper than a rectangle for each of
+ * some forty specks.
+ */
+#define DUST_AREA 250           /* pixels of a draft for each speck */
+#define DUST_MOST 64            /* specks in a draft */
+
+static void draw_dust(ps_screen *screen, const ps_game *game, int draft)
+{
+    static const signed char bob[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+    ps_rect area = screen->drafts[draft];
+    unsigned long frame = game->frame_count & 0xFFFFFUL;
+    long width, height;
+    int count, speck;
+
+    clip(&area);
+    if (area.top < PS_HUD_HEIGHT)
+        area.top = PS_HUD_HEIGHT;
+    width = area.right - area.left;
+    height = area.bottom - area.top;
+    if (width < 8 || height < 8)
+        return;
+    count = (int)(width * height / DUST_AREA);
+    if (count > DUST_MOST)
+        count = DUST_MOST;
+    for (speck = 0; speck < count; speck++) {
+        /* what is its own about this speck */
+        unsigned long noise = ((unsigned long)speck * 2654435761UL
+                               + (unsigned long)draft * 40503UL
+                               + 12345UL) & 0xFFFFFFFFUL;
+        unsigned long speed, travelled;
+        int length, x, y, edge, step;
+
+        noise ^= noise >> 15;       /* stirred well, or they line up */
+        noise = (noise * 2246822519UL) & 0xFFFFFFFFUL;
+        noise ^= noise >> 13;
+        noise = (noise * 3266489917UL) & 0xFFFFFFFFUL;
+        noise ^= noise >> 16;
+        speed = 10 + (noise >> 4) % 20;     /* eighths of a pixel a frame */
+        length = 1 + (int)((noise >> 9) % 3);
+        travelled = ((noise >> 11) % (unsigned long)width) * 8
+            + speed * frame;
+        x = (int)((travelled >> 3) % (unsigned long)width);
+        y = 2 + (int)((noise >> 19) % (unsigned long)(height - 4));
+        if ((noise >> 3) & 1)               /* half of them bob */
+            y += bob[((frame >> 2) + (noise >> 25)) & 7];
+        /* shorter near the ends, as if it came out of nothing */
+        edge = x < width - 1 - x ? x : (int)width - 1 - x;
+        if (length > 1 + edge / 2)
+            length = 1 + edge / 2;
+        if (x + length > width)
+            length = (int)width - x;
+        for (step = 0; step < length; step++) {
+            int across = screen->draft_to_left[draft]
+                ? (int)width - 1 - x - step : x + step;
+
+            ink(screen->work, area.left + across, area.top + y, 0x8000);
+        }
+    }
+    add_drawn(screen, area);
+}
+
+/*
+ * Twinkling. About every 15 seconds one large star of the night sky
+ * grows for a moment and shrinks again. Like the flames, it is drawn
+ * into the background and follows the game's count of frames alone, so
+ * that a picture drawn from scratch shows the same star.
+ *
+ * Only stars with nothing on or near them take part: the area around
+ * their middle must show the star and nothing else, so that a twinkle
+ * never draws over a part of the room and the star can be put back.
+ */
+#define TWINKLE_PERIOD 450      /* frames in which one star twinkles */
+#define TWINKLE_FRAMES 2        /* frames that each of its 3 steps stays */
+#define STAR_ARM 2              /* pixels from the middle of a star */
+#define STAR_REACH 5            /* a twinkle stays within these */
+
+static int is_white(const unsigned short *bitmap, int x, int y)
+{
+    return !((bitmap[y * PS_ROW_WORDS + (x >> 4)] >> (15 - (x & 15))) & 1);
+}
+
+static int star_is_whole(const unsigned short *bitmap, int x, int y)
+{
+    int across, down;
+
+    if (x < STAR_REACH || x + STAR_REACH >= PS_SCREEN_WIDTH
+            || y < PS_HUD_HEIGHT + STAR_REACH
+            || y + STAR_REACH >= PS_SCREEN_HEIGHT)
+        return 0;
+    for (down = -STAR_REACH; down <= STAR_REACH; down++) {
+        for (across = -STAR_REACH; across <= STAR_REACH; across++) {
+            int star = (across == 0 && down >= -STAR_ARM && down <= STAR_ARM)
+                || (down == 0 && across >= -STAR_ARM && across <= STAR_ARM);
+
+            if (is_white(bitmap, x + across, y + down) != star)
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* lists the large stars of the sky that have nothing on them */
+static void find_stars(ps_screen *screen)
+{
+    int tile_x, tile_y, star;
+
+    screen->star_count = 0;
+    if (!screen->has_sky)
+        return;
+    for (tile_y = PS_HUD_HEIGHT; tile_y < PS_SCREEN_HEIGHT;
+            tile_y += PS_TILE_HEIGHT) {
+        for (tile_x = 0; tile_x < PS_SCREEN_WIDTH;
+                tile_x += PS_TILE_WORDS * 16) {
+            for (star = 0; star < PS_SKY_STARS; star++) {
+                int x = tile_x + ps_sky_stars[star][0];
+                int y = tile_y + ps_sky_stars[star][1];
+
+                if (screen->star_count < PS_MAX_STARS
+                        && star_is_whole(screen->background, x, y)) {
+                    screen->stars[screen->star_count][0] = (short)x;
+                    screen->stars[screen->star_count][1] = (short)y;
+                    screen->star_count++;
+                }
+            }
+        }
+    }
+}
+
+/* draws a star at its size (0 as it was, 1 and 2 larger) */
+static ps_rect draw_star(ps_screen *screen, int star, int size)
+{
+    int x = screen->stars[star][0];
+    int y = screen->stars[star][1];
+    ps_rect box = make_rect(x - STAR_REACH, y - STAR_REACH,
+                            x + STAR_REACH + 1, y + STAR_REACH + 1);
+    int reach;
+
+    fill_black(screen->background, box);
+    for (reach = -STAR_ARM - size; reach <= STAR_ARM + size; reach++) {
+        ink(screen->background, x + reach, y, 0x8000);
+        ink(screen->background, x, y + reach, 0x8000);
+    }
+    if (size == 2) {            /* four sparks between its arms */
+        ink(screen->background, x - 2, y - 2, 0x8000);
+        ink(screen->background, x + 2, y - 2, 0x8000);
+        ink(screen->background, x - 2, y + 2, 0x8000);
+        ink(screen->background, x + 2, y + 2, 0x8000);
+    }
+    return box;
+}
+
+/* which star is larger now, and how much; 0 for none */
+static int twinkle_now(const ps_screen *screen, const ps_game *game,
+                       int *star)
+{
+    unsigned long noise = (game->frame_count / TWINKLE_PERIOD
+                           + game->room_serial * 31UL) * 2654435761UL;
+    long phase;
+
+    if (screen->star_count == 0)
+        return 0;
+    noise &= 0xFFFFFFFFUL;      /* the same wherever a long is longer */
+    noise ^= noise >> 13;
+    phase = (long)(game->frame_count % TWINKLE_PERIOD)
+        - (long)((noise >> 8) % (TWINKLE_PERIOD - 3 * TWINKLE_FRAMES));
+    if (phase < 0 || phase >= 3 * TWINKLE_FRAMES)
+        return 0;
+    *star = (int)((noise >> 3) % (unsigned long)screen->star_count);
+    return phase / TWINKLE_FRAMES == 1 ? 2 : 1;
+}
+
+/* puts the star that twinkled back; with shown, on the picture too */
+static void end_twinkle(ps_screen *screen, int shown)
+{
+    ps_rect rect;
+
+    if (!screen->twinkle_size)
+        return;
+    rect = draw_star(screen, screen->twinkle_star, 0);
+    screen->twinkle_size = 0;
+    if (shown) {
+        copy(screen->work, screen->background, rect);
+        add_dirty(screen, rect);
+    }
+}
+
+static void update_twinkle(ps_screen *screen, const ps_game *game,
+                           int shown)
+{
+    int star = 0;
+    int size = twinkle_now(screen, game, &star);
+    ps_rect rect;
+
+    if (size == screen->twinkle_size
+            && (!size || star == screen->twinkle_star))
+        return;
+    end_twinkle(screen, shown);
+    if (!size || !star_is_whole(screen->background, screen->stars[star][0],
+                                screen->stars[star][1]))
+        return;
+    rect = draw_star(screen, star, size);
+    screen->twinkle_star = (short)star;
+    screen->twinkle_size = (unsigned char)size;
+    if (shown) {
+        copy(screen->work, screen->background, rect);
+        add_dirty(screen, rect);
+    }
+}
+
 /* everything that does not move, from scratch */
 static void draw_background(ps_screen *screen, const ps_game *game)
 {
@@ -820,6 +1166,12 @@ static void draw_background(ps_screen *screen, const ps_game *game)
     for (index = 0; index < game->decal_count; index++)
         draw_picture(screen->background, game->decals[index].picture,
                      game->decals[index].x, game->decals[index].y);
+    note_scenery(screen, game);
+    for (index = 0; index < screen->lamp_count; index++)
+        draw_flame(screen, index, flame_shape(game, index));
+    screen->twinkle_size = 0;
+    find_stars(screen);
+    update_twinkle(screen, game, 0);
     copy(screen->work, screen->background, all);
     screen->room_serial = game->room_serial;
     screen->decal_count = game->decal_count;
@@ -846,7 +1198,11 @@ void ps_render(ps_screen *screen, const ps_game *game)
             add_dirty(screen, screen->drawn[index]);
         }
         screen->drawn_count = 0;
-        /* what became part of the room */
+        /* what became part of the room; it may cover a star */
+        if (screen->decal_count < game->decal_count) {
+            end_twinkle(screen, 1);
+            screen->star_count = -1;
+        }
         for (; screen->decal_count < game->decal_count;
                 screen->decal_count++) {
             const ps_decal *decal = &game->decals[screen->decal_count];
@@ -855,6 +1211,20 @@ void ps_render(ps_screen *screen, const ps_game *game)
 
             copy(screen->work, screen->background, rect);
             add_dirty(screen, rect);
+        }
+        if (screen->star_count < 0)
+            find_stars(screen);
+        update_twinkle(screen, game, 1);
+        /* the flames that flickered */
+        for (index = 0; index < screen->lamp_count; index++) {
+            int shape = flame_shape(game, index);
+
+            if (shape != screen->lamps[index].shape) {
+                ps_rect rect = draw_flame(screen, index, shape);
+
+                copy(screen->work, screen->background, rect);
+                add_dirty(screen, rect);
+            }
         }
         if (game->mode == PS_MODE_TITLE && title_changed(screen, game))
             draw_title_choices(screen, game);
@@ -867,13 +1237,29 @@ void ps_render(ps_screen *screen, const ps_game *game)
         }
     }
 
+    for (index = 0; index < screen->draft_count; index++)
+        draw_dust(screen, game, index);
     if (!game->hide_objects) {
-        for (index = 0; index < game->object_count; index++) {
-            const ps_object *object = &game->objects[index];
+        int pass;
 
-            if (object->type != PS_OBJECT_NONE && object->visible)
-                draw_sprite(screen, object->sprite % SPRITE_COUNT,
-                            object->x, object->y);
+        /*
+         * Steam first, then the near side of each vent over it: a wisp
+         * rises out of the vent's mouth, behind the rim's near side.
+         * That changes no pixel outside the wisps, so nothing is noted.
+         */
+        for (pass = 0; pass < 2; pass++) {
+            for (index = 0; index < game->object_count; index++) {
+                const ps_object *object = &game->objects[index];
+
+                if (object->type != PS_OBJECT_NONE && object->visible
+                        && (object->type == PS_OBJECT_STEAM) == (pass == 0))
+                    draw_object(screen, object);
+            }
+            if (pass == 0)
+                for (index = 0; index < screen->vent_count; index++)
+                    blit(screen->work, &ps_vent_front,
+                         screen->vents[index].left,
+                         screen->vents[index].top, 0, ps_vent_front.height);
         }
     }
     draw_bloom(screen, game);

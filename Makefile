@@ -68,7 +68,8 @@ art:
 
 # The game core as a library for this computer, for the tests.
 NATIVE := $(BUILD)/native/libpuffseed.so
-$(NATIVE): $(wildcard core/*.c core/*.h tests/api.c tests/api.h)
+$(NATIVE): $(wildcard core/*.c core/*.h tests/api.c tests/api.h) \
+		mac/screen_saver.h
 	tests/build_native.sh
 
 # Whole games: difficulty (0 easy, 1 normal, 2 hard) and the bot's seed,
