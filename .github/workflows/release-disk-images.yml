@@ -34,8 +34,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      # The Makefile wants a local.mk; the checks need no folder from it
       - name: Run the checks and the bot
-        run: make test
+        run: |
+          cp local.mk.example local.mk
+          make test
 
   build-and-upload:
     needs: test
@@ -55,6 +58,9 @@ jobs:
         run: |
           set -euo pipefail
 
+          # the Makefile wants a local.mk; the image's folder goes
+          # before the one named in it
+          cp local.mk.example local.mk
           make disks RETRO68=/Retro68-build/toolchain
           test -s build/mac/Puffseed.bin
           test -s build/Puffseed-1440k.dsk

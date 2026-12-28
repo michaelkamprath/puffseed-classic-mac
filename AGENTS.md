@@ -69,7 +69,8 @@ Puffseed for the classic Macintosh is a C game for compact black and white Macs,
 
 ## Build and test
 
-- `make` builds `build/mac/Puffseed.bin`, `make disks` the floppy images, `make test` the checks and the bot on this computer, `make emu-test` the checks in MAME. `RETRO68` names the toolchain folder.
+- `make` builds `build/mac/Puffseed.bin`, `make disks` the floppy images, `make test` the checks and the bot on this computer, `make emu-test` the checks in MAME.
+- The folders of a computer (`RETRO68`, the toolchain, and `MAC_EMULATION`) are in `local.mk`, which git ignores; `make` stops with an explanation when that file is missing. `local.mk.example` is the pattern, and the release workflow copies it. Never write the folders of someone's computer into a tracked file. The Python tools take both from the environment, which `make` sets; run by hand they fall back to folders in the home folder.
 - When you fix a bug, first add a check that fails because of it.
 - The bot does not win every game, and any change to the game gives each random seed a different game. A lost game in `make test` stops it, but is not proof of a bug. Do not just pick another seed: compare `make rates` before and after, over 24 games per difficulty, and change `GAMES` in the `Makefile` only if the rates have not dropped.
 - After changing a room, update its route in `ROUTES` in `tests/playbot.py`.

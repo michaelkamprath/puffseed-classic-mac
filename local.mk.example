@@ -1,0 +1,8 @@
+# The folders of this computer. Copy this file to local.mk, which git
+# ignores, and name yours.
+
+# The "toolchain" folder that Retro68's build-toolchain.bash made.
+RETRO68 := $(HOME)/Retro68-build/toolchain
+
+# ROM sets and system disks for "make emu-test"; see README.md.
+MAC_EMULATION := $(HOME)/mac-emulation

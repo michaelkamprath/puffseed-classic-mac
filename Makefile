@@ -13,11 +13,25 @@
 #   make screenshots  the three pictures of README.md again, in docs
 #   make clean    delete everything that was built
 #
+# The folders of this computer are in local.mk, which git ignores, so
+# each copy of the repository has its own. Nothing runs without it:
+# copy local.mk.example to local.mk and name your folders there.
 # RETRO68 is the "toolchain" folder that Retro68's build-toolchain.bash
-# made. Set it on the command line or in the environment if yours is
-# somewhere else.
+# made. MAC_EMULATION is the folder with the ROM sets and system disks
+# that "make emu-test" needs. A value on the command line goes before
+# the file's.
 
-RETRO68 ?= $(HOME)/Development/Tools/Retro68-build/toolchain
+ifeq ($(wildcard local.mk),)
+$(info There is no local.mk. It names the folders on this computer:)
+$(info RETRO68 and MAC_EMULATION. Copy local.mk.example to local.mk)
+$(info and set them in it; see README.md.)
+$(error local.mk is missing)
+endif
+include local.mk
+
+RETRO68 ?= $(HOME)/Retro68-build/toolchain
+MAC_EMULATION ?= $(HOME)/mac-emulation
+export RETRO68 MAC_EMULATION
 
 BUILD := build
 MAC_BUILD := $(BUILD)/mac
@@ -43,8 +57,8 @@ disks: $(DISK_1440K) $(DISK_800K)
 
 $(TOOLCHAIN_FILE):
 	@echo "Retro68 was not found at $(RETRO68)."
-	@echo "Build it (see README.md), or set RETRO68 to its toolchain"
-	@echo "folder: make RETRO68=/path/to/Retro68-build/toolchain"
+	@echo "Build it (see README.md), or set RETRO68 in local.mk to its"
+	@echo "toolchain folder."
 	@false
 
 $(MAC_BUILD)/Makefile: CMakeLists.txt | $(TOOLCHAIN_FILE)

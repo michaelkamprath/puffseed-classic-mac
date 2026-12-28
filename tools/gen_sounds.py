@@ -3,6 +3,9 @@
 
     tools/gen_sounds.py [path of the original Puffseed repository]
 
+Without a path, the original is looked for in a folder "puffseed" beside
+this repository.
+
 The original game speaks through a TMS5220 speech chip. Its phrases are
 LPC data in src/speech.min64x4; they were chosen by ear and partly made
 by hand, so they are never recorded again. This script lets the
@@ -24,8 +27,7 @@ import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "mac", "sounds.r")
-ORIGINAL = os.path.expanduser(
-    "~/Development/BreadboardComputer/minimal-computers/puffseed")
+ORIGINAL = os.path.join(os.path.dirname(ROOT), "puffseed")
 RATE = 11127.27
 RATE_FIXED = 0x2B7745D1     # 11127.27 Hz as a 16.16 fixed point number
 # in the order of PS_SOUND_..., from 1

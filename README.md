@@ -64,7 +64,7 @@ You need Retro68, built for 68K Macs. On macOS with Homebrew:
         ../Retro68/build-toolchain.bash --no-ppc --multiversal
 ```
 
-That builds binutils and GCC and takes a while. The `Makefile` expects the result in `~/Development/Tools/Retro68-build/toolchain`; set `RETRO68` if yours is elsewhere. Then:
+That builds binutils and GCC and takes a while. The `Makefile` reads the folders of your computer from a file `local.mk`, which git ignores, and stops without it. Copy `local.mk.example` to `local.mk` and set `RETRO68` in it to the `toolchain` folder that the build made. Then:
 
 ```
     make            # build/mac/Puffseed.bin, the application as MacBinary
@@ -84,11 +84,11 @@ The graphics (`core/art.c`, `mac/icon.r`) and the sounds (`mac/sounds.r`) are ge
 `make test` builds the game core for this computer and runs:
 
 - `tests/checks.py`: every wall and opening of every room, blocks at a room's entrance that would trap the seed, room data that reaches out of its room, the moths, the boss, the level select and more; that the picture never keeps a stray pixel, in every room and through whole games; and that every changed pixel is reported for copying to the screen.
-- `tests/playbot.py`, a bot that plays whole games with the keys only, along a route through each room. It does not win every game. `make rates` prints how many of 24 games it wins on each difficulty; judge a change to the game by that, not by one game. It wins 7 and 3 whole games on easy and normal, and 21, 21, 23, 14 and 24 single levels on hard.
+- `tests/playbot.py`, a bot that plays whole games with the keys only, along a route through each room. It does not win every game. `make rates` prints how many of 24 games it wins on each difficulty; judge a change to the game by that, not by one game. It wins 5 and 2 whole games on easy and normal, and 21, 21, 20, 14 and 24 single levels on hard.
 
 `make emu-test` runs the real application in [MAME](https://www.mamedev.org)'s emulated Macintosh Classic II, under System 6.0.8L and System 7.1, and Macintosh Plus, under System 6.0.8. It compares the title screen with the renderer's, taps Space three times very briefly and counts the puffs (no key press may be lost), and looks for stray pixels in the first room. MAME runs without a window and several times faster than the real machines. Before that it checks that the application file carries the Finder's flags for its icon, and that the Finder of System 7.1 shows the game's icon when the disk image is put into the drive and opened, both as it is and write-protected.
 
-It needs `brew install mame` and files that are not part of this repository, in the folder named by `MAC_EMULATION` (default `~/Development/Tools/mac-emulation`):
+It needs `brew install mame` and files that are not part of this repository, in the folder named by `MAC_EMULATION` in `local.mk`:
 
 - `roms/`: the MAME ROM sets `macclas2`, `egret`, `macplus` and `mackbd_m0110a`.
 - `system/`: disk images of System 6.0.8L (1.44 MB), System 6.0.8 (800K) and a System 7.1 hard disk. `SETUPS` in `tools/emu_test.py` names the files it expects.

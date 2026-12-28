@@ -9,8 +9,9 @@ as fast as it can, and writes PNG files to build/emu/<setup>/.
 
 The ROM sets and system disks are not part of this repository. They are
 looked for in the folder named by MAC_EMULATION (default
-~/Development/Tools/mac-emulation); see README.md. The HFS tools come
-with Retro68, whose toolchain folder is named by RETRO68.
+~/mac-emulation); see README.md. The HFS tools come with Retro68, whose
+toolchain folder is named by RETRO68 (default ~/Retro68-build/toolchain).
+"make emu-test" passes on both as the Makefile has them.
 
 Times are in emulated seconds since power-on. A key name is a part of
 MAME's name for it, such as "Right Arrow", "Cursor Right" or "Space".
@@ -26,11 +27,9 @@ REPOSITORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APPLICATION = os.path.join(REPOSITORY, "build", "mac", "Puffseed.bin")
 OUTPUT = os.path.join(REPOSITORY, "build", "emu")
 EMULATION = os.environ.get(
-    "MAC_EMULATION",
-    os.path.expanduser("~/Development/Tools/mac-emulation"))
+    "MAC_EMULATION", os.path.expanduser("~/mac-emulation"))
 RETRO68 = os.environ.get(
-    "RETRO68",
-    os.path.expanduser("~/Development/Tools/Retro68-build/toolchain"))
+    "RETRO68", os.path.expanduser("~/Retro68-build/toolchain"))
 
 # How each setup starts the application without a person:
 #   "finder"   the application takes the Finder's place and name, which
