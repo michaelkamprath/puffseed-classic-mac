@@ -51,8 +51,11 @@ $(MAC_BUILD)/Makefile: CMakeLists.txt | $(TOOLCHAIN_FILE)
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN_FILE) \
 		-DCMAKE_BUILD_TYPE=Release
 
-$(APPLICATION): $(MAC_SOURCES) $(MAC_BUILD)/Makefile
+# Rez cannot set the Finder's flags that say where the application's
+# icon is; see the script.
+$(APPLICATION): $(MAC_SOURCES) $(MAC_BUILD)/Makefile tools/set_finder_flags.sh
 	cmake --build $(MAC_BUILD)
+	tools/set_finder_flags.sh $@
 	@touch $@
 
 # An empty HFS volume of the given size, then the application copied
@@ -78,13 +81,15 @@ $(NATIVE): $(wildcard core/*.c core/*.h tests/api.c tests/api.h) \
 # to the game gives each seed another game, so a lost one is no proof of
 # a bug: compare the win rates of "make rates" before and after, and
 # change GAMES only if they have not dropped.
-GAMES := 0-1 0-2 1-2 1-6 2-1-1 2-1-2 2-1-3 2-1-4 2-1-5
+GAMES := 0-2 0-7 1-4 1-8 2-1-1 2-1-2 2-1-3 2-3-4 2-1-5
 
 test: $(NATIVE)
 	python3 tests/checks.py
 	@for game in $(GAMES); do \
 		set -- $$(echo $$game | tr '-' ' '); \
-		python3 tests/playbot.py $$2 $$1 $$3 | head -1 || exit 1; \
+		result=$$(python3 tests/playbot.py $$2 $$1 $$3 | head -1); \
+		echo "$$result"; \
+		case "$$result" in WON*) ;; *) exit 1 ;; esac; \
 	done
 
 rates: $(NATIVE)
@@ -94,7 +99,7 @@ shots: $(NATIVE)
 	python3 tests/shots.py $(BUILD)/shots
 
 # Needs MAME, ROM sets and system disks; see README.md.
-emu-test: $(APPLICATION) $(NATIVE)
+emu-test: $(APPLICATION) $(DISK_1440K) $(NATIVE)
 	python3 tests/emu_checks.py
 
 clean:

@@ -80,6 +80,7 @@ ROOM_FOR_THE_GAME = (
 LUA_SCRIPT = """\
 local shots = {%(shots)s}
 local holds = {%(holds)s}
+local floppy, floppy_at = "%(floppy)s", %(floppy_at)s
 local next_shot = 1
 local fields = {}
 for _, port in pairs(manager.machine.ioport.ports) do
@@ -107,6 +108,17 @@ emu.register_frame_done(function()
       hold.field:set_value(1)
     end
   end
+  -- a floppy that is in the drive at power-on is taken for a startup
+  -- disk and thrown out, so it is put in when the Finder is there
+  if floppy ~= "" and now >= floppy_at then
+    for _, image in pairs(manager.machine.images) do
+      if image.brief_instance_name:find("flop", 1, true) then
+        image:load(floppy)
+        break
+      end
+    end
+    floppy = ""
+  end
   if next_shot <= #shots and now >= shots[next_shot] then
     manager.machine.video:snapshot()
     next_shot = next_shot + 1
@@ -121,13 +133,15 @@ def hfs(tool, *arguments):
                    check=True, stdout=subprocess.DEVNULL)
 
 
-def prepare_disk(setup, folder):
+def prepare_disk(setup, folder, install=True):
     """Copy the system disk and install the application on the copy."""
     source = os.path.join(EMULATION, setup["system"])
     if not os.path.exists(source):
         sys.exit("System disk not found: " + source)
     disk = os.path.join(folder, "boot" + setup["extension"])
     shutil.copyfile(source, disk)
+    if not install:
+        return disk
     hfs("hmount", disk)
     try:
         if setup["launch"] == "finder":
@@ -165,11 +179,17 @@ def loud_seconds(path):
     ]
 
 
-def run_setup(name, shots, holds=(), seconds=None, sound=False):
+def run_setup(name, shots, holds=(), seconds=None, sound=False,
+              floppy=None, floppy_at=None, floppy_locked=False):
     """Run a setup; return the paths of the pictures, in time order.
 
     shots are times, holds are (start, end, key). With sound, what the
-    Macintosh plays is written to sound.wav beside the pictures.
+    Macintosh plays is written to sound.wav beside the pictures. With
+    floppy, the image of a floppy disk, the system starts as it is,
+    into its Finder, and a copy of that disk is put into the drive at
+    floppy_at, or else at the setup's "ready" time: the way a game is
+    run from a disk image. A locked floppy is write-protected. For setups that start from a hard
+    disk.
     """
     setup = SETUPS[name]
     if not os.path.exists(APPLICATION):
@@ -180,7 +200,14 @@ def run_setup(name, shots, holds=(), seconds=None, sound=False):
     folder = os.path.join(OUTPUT, name)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    disk = prepare_disk(setup, folder)
+    disk = prepare_disk(setup, folder, install=floppy is None)
+    if floppy:
+        if setup["media"] != "-hard":
+            sys.exit(name + " starts from its floppy drive itself")
+        inserted = os.path.join(folder, "floppy.img")
+        shutil.copyfile(floppy, inserted)
+        if floppy_locked:
+            os.chmod(inserted, 0o444)   # MAME then protects the disk
 
     shots = sorted(shots) or [setup["ready"] + 5]
     last = max(shots + [hold[1] for hold in holds])
@@ -191,6 +218,8 @@ def run_setup(name, shots, holds=(), seconds=None, sound=False):
             "shots": ", ".join(str(shot) for shot in shots),
             "holds": ", ".join('{%s, %s, "%s"}' % tuple(hold)
                                for hold in holds),
+            "floppy": inserted if floppy else "",
+            "floppy_at": floppy_at or setup["ready"],
         })
 
     # The dummy drivers keep MAME from opening a window or making noise.
@@ -244,9 +273,20 @@ def main():
     parser.add_argument("--sound", action="store_true",
                         help="record what the Macintosh plays, and "
                              "print the seconds in which there is sound")
+    parser.add_argument("--floppy", metavar="IMAGE",
+                        help="start into the Finder with this floppy "
+                             "image in the drive, instead of starting "
+                             "the application from the system disk")
+    parser.add_argument("--floppy-locked", action="store_true",
+                        help="write-protect that floppy")
+    parser.add_argument("--floppy-at", type=float, metavar="SECONDS",
+                        help="when to put that floppy into the drive "
+                             "(default: when the setup is ready)")
     arguments = parser.parse_args()
     for path in run_setup(arguments.setup, arguments.shot, arguments.hold,
-                          arguments.seconds, arguments.sound):
+                          arguments.seconds, arguments.sound,
+                          arguments.floppy, arguments.floppy_at,
+                          arguments.floppy_locked):
         print(path)
     if arguments.sound:
         path = os.path.join(OUTPUT, arguments.setup, "sound.wav")

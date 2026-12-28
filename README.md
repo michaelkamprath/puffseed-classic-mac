@@ -21,11 +21,14 @@ Everything here was tested on this computer and in emulated Macs only, except fo
 | Esc | to the title screen, and from there out of the game |
 | Command-Q | quit |
 | Command-S | sound on or off |
+| Command-R | show the room guides, for changing rooms: a ruler for x along the bottom (0 to 399) and one for y along the right side (16 to 239), in the units that `core/rooms.c` uses, and the level and room in the corner between them, as that file names them: `L4 R11` is `obs11` |
 | Command-F | show the speed: frames drawn and frames played in the last second, both 30 when the Mac keeps up, then D when the screen is written directly or Q when QuickDraw copies it |
 
 On the title screen, left and right choose the difficulty: 8 puffs on easy, 6 on normal, 4 on hard, where the beetles, spiders and moths are also a little faster. To start at any level, hold Shift on the title and press 8 3 8, then 1 to 5.
 
-Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The levels are those of the original; see its README.
+Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog.
+
+The first four levels have 12 rooms and 18 motes each. The status line shows how many motes the bed needs; finishing a level with all 18 gives back one lost seed, up to four. The levels are those of the original, see its README, with more thorns, a cog and taller drafts in some rooms.
 
 The menu bar is there on the title screen and hidden while a game is on. The game pauses when it is switched to the background or when a screen saver takes the screen. The best score of each difficulty, the difficulty and the sound setting are kept in the file "Puffseed Preferences" in the System Folder.
 
@@ -66,6 +69,8 @@ Each GitHub release has the files ready-made: `Puffseed.<version>.1440k.dsk` and
 - **Floppy Emu:** copy either image to its SD card.
 - **A real 1.44 MB disk:** write `build/Puffseed-1440k.dsk` to a high density disk in a USB floppy drive with `dd`. The 800K image cannot be written that way: USB drives do not write the 800K format.
 - **BlueSCSI and other ways:** copy `build/mac/Puffseed.bin` over and decode it on the Mac with a MacBinary tool such as StuffIt Expander.
+
+If the Mac has seen an older version of the game, it may go on showing that version's icon: the Finder remembers the first icon it sees for an application. Restart the Mac. If a copy is on a hard disk, replace it too and rebuild the desktop (hold Command and Option while the Finder starts).
 - **In a web browser:** load an image at https://macemu.com/load-mac-file/. That machine is a colour Macintosh II with System 7.5.3, so it shows that the application starts, not how it looks or how fast it is on a compact Mac. This was not tried yet.
 
 The application wants 640K of memory. It starts with 320K, but then some or all sounds are missing.
@@ -74,10 +79,10 @@ The application wants 640K of memory. It starts with 320K, but then some or all 
 
 `make test` builds the game core for this computer and runs:
 
-- `tests/checks.py`, the checks of the original, ported: every wall and opening of every room, blocks at a room's entrance that would trap the seed, the moths, the boss, the level select and more; that the picture never keeps a stray pixel, in every room and through whole games; and that every changed pixel is reported for copying to the screen.
+- `tests/checks.py`, the checks of the original, ported: every wall and opening of every room, blocks at a room's entrance that would trap the seed, room data that reaches out of its room, the moths, the boss, the level select and more; that the picture never keeps a stray pixel, in every room and through whole games; and that every changed pixel is reported for copying to the screen.
 - `tests/playbot.py`, the original's bot with its routes, which plays whole games with the keys only. It does not win every game. `make rates` prints how many of 24 games it wins on each difficulty; judge a change to the game by that, not by one game. On this version it wins 11 and 7 whole games on easy and normal, and 21, 21, 22, 12 and 23 single levels on hard. The original's bot won 13 and 7, and 16, 21, 20, 9 and 24.
 
-`make emu-test` runs the real application in [MAME](https://www.mamedev.org)'s emulated Macintosh Classic II, under System 6.0.8L and System 7.1, and Macintosh Plus, under System 6.0.8. It compares the title screen with the renderer's, taps Space three times very briefly and counts the puffs (no key press may be lost), and looks for stray pixels in the first room. MAME runs without a window and several times faster than the real machines.
+`make emu-test` runs the real application in [MAME](https://www.mamedev.org)'s emulated Macintosh Classic II, under System 6.0.8L and System 7.1, and Macintosh Plus, under System 6.0.8. It compares the title screen with the renderer's, taps Space three times very briefly and counts the puffs (no key press may be lost), and looks for stray pixels in the first room. MAME runs without a window and several times faster than the real machines. Before that it checks that the application file carries the Finder's flags for its icon, and that the Finder of System 7.1 shows the game's icon when the disk image is put into the drive and opened, both as it is and write-protected.
 
 It needs `brew install mame` and files that are not part of this repository, in the folder named by `MAC_EMULATION` (default `~/Development/Tools/mac-emulation`):
 

@@ -53,7 +53,7 @@
 
 enum { MENU_APPLE = 128, MENU_GAME = 129 };
 enum { ITEM_ABOUT = 1 };
-enum { ITEM_SOUND = 1, ITEM_SPEED = 2, ITEM_QUIT = 4 };
+enum { ITEM_SOUND = 1, ITEM_SPEED = 2, ITEM_GUIDES = 3, ITEM_QUIT = 5 };
 enum { ALERT_ABOUT = 128 };
 #define SOUND_RESOURCE_BASE 128
 #define SOUND_HEADER_OFFSET 20  /* of the sound header in a resource */
@@ -124,6 +124,9 @@ static Boolean speed_shown;
 static short frames_drawn, frames_played;
 static short shown_drawn, shown_played;
 static long speed_second_tick;
+
+/* rulers and the room's number, for changing rooms: ps_show_guides */
+static Boolean guides_shown;
 
 static unsigned keys_tapped;    /* pressed since the last frame */
 static Boolean keys_ignored;    /* after a dialog, until all are up */
@@ -560,6 +563,7 @@ static void check_menu_items(void)
 {
     CheckItem(GetMenuHandle(MENU_GAME), ITEM_SOUND, sound_on);
     CheckItem(GetMenuHandle(MENU_GAME), ITEM_SPEED, speed_shown);
+    CheckItem(GetMenuHandle(MENU_GAME), ITEM_GUIDES, guides_shown);
 }
 
 static void open_menus(void)
@@ -608,6 +612,10 @@ static void do_menu(long choice)
             check_menu_items();
             if (!speed_shown)
                 InvalRect(&game_window->portRect);
+        } else if (item == ITEM_GUIDES) {
+            guides_shown = !guides_shown;
+            ps_show_guides(screen, guides_shown);
+            check_menu_items();
         } else if (item == ITEM_QUIT) {
             running = false;
         }

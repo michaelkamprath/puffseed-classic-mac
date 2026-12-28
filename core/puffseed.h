@@ -46,26 +46,28 @@ enum {
 
 /*
  * Room commands. A room is a list of commands, each followed by its
- * arguments, one byte each. Columns are 8 units wide.
+ * arguments. Every place and size is in units: x from the left edge,
+ * 0 to 399, y from 16 to 239. core/rooms.c describes every argument.
  */
+#define PS_COLUMN 8     /* units: a spike, a brick of a wall, a thread */
 enum {
     C_END,
     C_BACK,         /* tile */
     C_EDGES,        /* open sides: 1 left, 2 right, 4 up, 8 down */
-    C_BLOCK,        /* pattern, column, y, columns, height (solid) */
-    C_FILL,         /* pattern, column, y, columns, height (scenery) */
-    C_PIC,          /* picture, column, y */
-    C_THORN,        /* column, y, count */
-    C_HANG,         /* column, y, count */
-    C_STEAM,        /* column, top y, base y */
-    C_DRAFT,        /* 8 left or 16 right, column, y, columns, height */
-    C_MOTE,         /* id, x/2, y */
-    C_BEETLE,       /* left x/2, right x/2, y */
-    C_SPIDER,       /* column, top y, bottom y */
-    C_DRIP,         /* column, top y, bottom y */
-    C_COG,          /* column, y */
-    C_BED,          /* column, y */
-    C_MOTH,         /* column, y of its perch */
+    C_BLOCK,        /* pattern, x, y, width, height (solid) */
+    C_FILL,         /* pattern, x, y, width, height (scenery) */
+    C_PIC,          /* picture, x, y */
+    C_THORN,        /* x, y, width */
+    C_HANG,         /* x, y, width */
+    C_STEAM,        /* x, top y, base y */
+    C_DRAFT,        /* 8 left or 16 right, x, y, width, height */
+    C_MOTE,         /* id, x, y */
+    C_BEETLE,       /* left x, right x, y */
+    C_SPIDER,       /* x, top y, bottom y */
+    C_DRIP,         /* x, top y, bottom y */
+    C_COG,          /* x, y */
+    C_BED,          /* x, y */
+    C_MOTH,         /* x, y of its perch */
     C_ONLY,         /* difficulty: what follows is only for this one */
     C_COMMAND_COUNT
 };
@@ -79,8 +81,8 @@ enum {
     PIC_FERN, PIC_CAN, PIC_LAMP, PIC_MOON, PIC_WEB, PIC_VINE, PIC_LOGO,
     PIC_BED, PIC_SCOPE,
     /* not for rooms: drawn by commands or by the game */
-    PIC_VENT, PIC_THORN, PIC_HANG, PIC_BUD, PIC_OPENING, PIC_BLOOM,
-    PIC_COG_TOP, PIC_COG_BOTTOM, PIC_MOTH,
+    PIC_VENT, PIC_BUD, PIC_OPENING, PIC_BLOOM,
+    PIC_COG_TOP, PIC_COG_LEFT, PIC_COG_RIGHT, PIC_MOTH,
     PIC_COUNT
 };
 
@@ -100,7 +102,8 @@ enum {
     PS_OBJECT_DRIP,
     PS_OBJECT_COG,
     PS_OBJECT_MOTH,
-    PS_OBJECT_HALF      /* the falling lower half of a broken cog */
+    PS_OBJECT_HALF      /* a falling lower piece of a broken cog; its
+                           sprite is a number of ps_pieces */
 };
 
 /* Sprites: what an object or the seed looks like in this frame. */
@@ -115,7 +118,6 @@ enum {
     SPRITE_DRIP0, SPRITE_DRIP1, SPRITE_DRIP2,
     SPRITE_COG0, SPRITE_COG1, SPRITE_COG2,
     SPRITE_MOTH0, SPRITE_MOTH1,
-    SPRITE_HALF,
     SPRITE_COUNT
 };
 
@@ -180,7 +182,7 @@ typedef struct {
     unsigned char mote_id;
     short half_width;           /* hit size: width in half units */
     short height;
-    short limit_low;            /* beetle x/2, spider and drip y, ... */
+    short limit_low;            /* beetle: x in half units; spider, drip: y */
     short limit_high;
     long x;                     /* fixed point */
     long y;
@@ -205,25 +207,25 @@ typedef struct {
 
 typedef struct {
     const char *name;           /* "THE GREENHOUSE" */
-    const unsigned char *const *rooms;  /* PS_ROOMS_PER_LEVEL, or 1 */
+    const unsigned short *const *rooms; /* PS_ROOMS_PER_LEVEL, or 1 */
     unsigned char start_room;
     unsigned char motes_needed;
     unsigned char beetle_speed; /* units per frame of the original */
     unsigned char spider_speed;
     unsigned char is_boss;      /* one room; breaking cogs is the goal */
     unsigned char cogs_on_hard; /* boss: motes_needed on hard */
-    const unsigned char *const *anger;  /* boss: added per broken cog */
+    const unsigned short *const *anger; /* boss: added per broken cog */
     unsigned char sound;        /* its announcement */
 } ps_level;
 
 extern const ps_level ps_levels[];
 extern const int ps_level_count;
-extern const unsigned char ps_room_title[];
+extern const unsigned short ps_room_title[];
 extern const unsigned char ps_command_arguments[C_COMMAND_COUNT];
 
 /* The commands that draw one side of a room: 0 left, 1 right, 2 top,
    3 bottom; open or closed. */
-const unsigned char *ps_edge_commands(int side, int is_open);
+const unsigned short *ps_edge_commands(int side, int is_open);
 
 typedef struct {
     /* what the game is doing */
@@ -246,6 +248,7 @@ typedef struct {
     unsigned char puffs_max;
     unsigned char mote_count;
     unsigned char motes_needed;
+    unsigned char motes_in_level;   /* finding them all earns a seed */
     unsigned char beetle_speed;
     unsigned char spider_speed;
     unsigned short score;
@@ -258,7 +261,7 @@ typedef struct {
     unsigned char room_sides;   /* open sides, from C_EDGES */
     unsigned char bed_column;
     unsigned char hide_objects; /* the creatures left: the plant grows */
-    const unsigned char *room;
+    const unsigned short *room;
     unsigned short room_serial; /* changes when the room is drawn anew */
     short zone_count;
     ps_zone zones[PS_MAX_ZONES];

@@ -18,6 +18,21 @@ with what the renderer draws on this computer:
   quit     Command-Q during a game must end it (only where the game was
            started from the Finder)
 
+Before the setups, without an emulator:
+
+  flags    the application file must carry the Finder's flags "has a
+           bundle" and "has a custom icon", and its MacBinary header
+           must be whole. Without the first, the Finder of System 6
+           shows no icon of the game's own; without the second, that of
+           System 7 shows none on a locked disk
+  icons    the application file must hold every icon of mac/icon.r as
+           it is there now. The build once kept the old ones, because
+           it did not see that the file had changed
+  icon     System 7 starts into its Finder, the 1.44 MB disk image is
+           put into the drive and opened: the application must show the
+           icon of mac/icon.r. Once with the disk as it is and once
+           with it write-protected
+
 An emulator cannot replace the real machine. These checks show that
 the application starts and draws under a real ROM and System, not how
 fast it is or how it sounds.
@@ -200,9 +215,138 @@ def check_setup(name):
     return failures
 
 
+# in the high byte of the Finder's flags
+FINDER_FLAGS = {0x20: "2000, has a bundle", 0x04: "0400, has a custom icon"}
+
+
+def check_flags():
+    """The application's MacBinary header must have the icon's flags."""
+    import binascii
+
+    with open(emu_test.APPLICATION, "rb") as file:
+        header = file.read(128)
+    failures = [
+        "flags: the Finder's flags are %02x%02x, without %s"
+        % (header[73], header[101], name)
+        for flag, name in FINDER_FLAGS.items() if not header[73] & flag
+    ]
+    stored = struct.unpack(">H", header[124:126])[0]
+    if stored != binascii.crc_hqx(header[:124], 0):
+        failures.append("flags: the header's checksum is wrong")
+    return failures
+
+
+def resources(path):
+    """Return the resources of a MacBinary file: (type, number): data."""
+    with open(path, "rb") as file:
+        data = file.read()
+    data_length, fork_length = struct.unpack(">II", data[83:91])
+    start = 128 + (data_length + 127) // 128 * 128
+    fork = data[start:start + fork_length]
+    data_offset, map_offset = struct.unpack(">II", fork[:8])
+    types = map_offset + struct.unpack(
+        ">H", fork[map_offset + 24:map_offset + 26])[0]
+    found = {}
+    for index in range(struct.unpack(">H", fork[types:types + 2])[0] + 1):
+        kind, last, first = struct.unpack(
+            ">4sHH", fork[types + 2 + index * 8:types + 10 + index * 8])
+        for item in range(last + 1):
+            entry = types + first + item * 12
+            number = struct.unpack(">h", fork[entry:entry + 2])[0]
+            place = data_offset + struct.unpack(
+                ">I", b"\0" + fork[entry + 5:entry + 8])[0]
+            size = struct.unpack(">I", fork[place:place + 4])[0]
+            found[kind.decode("mac_roman"), number] = fork[
+                place + 4:place + 4 + size]
+    return found
+
+
+def check_icons():
+    """The application must hold the icons of mac/icon.r, unchanged."""
+    import re
+
+    built = resources(emu_test.APPLICATION)
+    with open(ICON_FILE) as file:
+        source = file.read()
+    failures = []
+    for kind, number, body in re.findall(
+            r"data '(....)' \((-?\d+)\) \{(.*?)\}", source, re.S):
+        wanted = bytes.fromhex("".join(re.findall(r'\$"(\w+)"', body)))
+        if built.get((kind, int(number))) != wanted:
+            failures.append(
+                f"icons: {kind} {number} of the application is not the "
+                "one of mac/icon.r")
+    return failures
+
+
+FINDER_SETUP = "classic2-system7"
+DISK_IMAGE = os.path.join(os.path.dirname(HERE), "build",
+                          "Puffseed-1440k.dsk")
+ICON_FILE = os.path.join(os.path.dirname(HERE), "mac", "icon.r")
+
+
+def large_icon():
+    """Return the picture of ICN# 128 as 32 rows: True is white."""
+    import re
+
+    with open(ICON_FILE) as file:
+        resource = re.search(r"data 'ICN#' \(128\) \{(.*?)\}", file.read(),
+                             re.S).group(1)
+    words = [int(word, 16) for word in re.findall(r'\$"(\w{8})"', resource)]
+    return [[not word >> (31 - x) & 1 for x in range(32)]
+            for word in words[:32]]
+
+
+def check_icon():
+    """The Finder must show the game's own icon for it on a floppy.
+
+    The floppy goes in when the Finder is there; typing its first
+    letter selects it and Command-O opens it. A locked floppy is the
+    hard case: the Finder cannot record the application's bundle on
+    it, so only the custom icon of the file itself shows there. The Finder keeps the
+    first icon it sees for an application until the Mac restarts, so
+    this needs a system that has not seen the game before, as here.
+    """
+    if not os.path.exists(DISK_IMAGE):
+        return ["icon: build the disk images first: make disks"]
+    ready = emu_test.SETUPS[FINDER_SETUP]["ready"]
+    holds = [
+        (ready + 8, ready + 8.3, "p  P"),
+        (ready + 10, ready + 11, "Command"),
+        (ready + 10.3, ready + 10.6, "o  O"),
+    ]
+    icon = large_icon()
+    failures = []
+    for locked in (False, True):
+        path = emu_test.run_setup(FINDER_SETUP, [ready + 20], holds,
+                                  floppy=DISK_IMAGE, floppy_locked=locked)[0]
+        # the next run empties the folder
+        kept = os.path.join(os.path.dirname(os.path.dirname(path)),
+                            "finder-locked.png" if locked else "finder.png")
+        os.replace(path, kept)
+        picture = read_png(kept)
+        if not any(
+                all(picture[top + y][left:left + 32] == icon[y]
+                    for y in range(32))
+                for top in range(len(picture) - 31)
+                for left in range(len(picture[0]) - 31)):
+            failures.append(
+                "icon: the Finder's window of the %s floppy does not show "
+                "the icon of mac/icon.r; look at %s"
+                % ("locked" if locked else "unlocked", kept))
+    return failures
+
+
 def main():
     names = sys.argv[1:] or sorted(emu_test.SETUPS)
     failed = 0
+    if not sys.argv[1:]:
+        for name, check in (("flags", check_flags), ("icons", check_icons),
+                            ("icon", check_icon)):
+            failures = check()
+            print(f"{'FAIL' if failures else 'PASS'} {name}"
+                  + "".join("\n  " + failure for failure in failures))
+            failed += bool(failures)
     for name in names:
         failures = check_setup(name)
         print(f"{'FAIL' if failures else 'PASS'} {name}"

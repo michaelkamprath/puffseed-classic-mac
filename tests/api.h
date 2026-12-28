@@ -23,6 +23,7 @@ enum {
     F_PUFFS_MAX,
     F_MOTE_COUNT,
     F_MOTES_NEEDED,
+    F_MOTES_IN_LEVEL,
     F_SCORE,
     F_BEST_SCORE,       /* index: difficulty */
     F_MOTE_FLAG,        /* index: mote */

@@ -187,20 +187,20 @@ def check_levels():
     score, best = game.score, game.get("BEST_SCORE", 1)
     game.press(core.FIRE)
     expected = [
-        (core.MODE_WAIT, 1, 0, 14, 0, 3),
-        (core.MODE_WAIT, 2, 9, 16, 0, 4),
-        (core.MODE_WAIT, 3, 11, 18, 0, 4),
-        (core.MODE_WAIT, 4, 0, 3, 0, 4),
+        (core.MODE_WAIT, 1, 0, 14, 0, 2),
+        (core.MODE_WAIT, 2, 9, 16, 0, 2),
+        (core.MODE_WAIT, 3, 11, 18, 0, 2),
+        (core.MODE_WAIT, 4, 0, 3, 0, 3),  # level 4 needs all its motes
     ]
     passed = (seen == expected and score == best != 0
               and game.mode == core.MODE_TITLE)
     return passed, (seen, score, best, game.mode)
 
 
-def win(game):
-    """Give the seed all the light and put it on the bed of its level."""
+def win(game, motes=None):
+    """Give the seed the light it needs and put it on its level's bed."""
     bed_rooms = {0: 3, 1: 11, 2: 3, 3: 0, 4: 0}
-    game.set("MOTE_COUNT", game.motes_needed)
+    game.set("MOTE_COUNT", game.motes_needed if motes is None else motes)
     game.place(60, 60, bed_rooms[game.level])
     bed = next(zone for zone in game.zones() if zone[0] == core.ZONE_BED)
     for _ in range(30):
@@ -210,6 +210,38 @@ def win(game):
         if game.mode != core.MODE_PLAY:
             return
     raise AssertionError("the bed did not take the seed")
+
+
+def check_extra_seed():
+    """Only a level with all of its motes found gives a seed back."""
+    cases = (
+        ("the motes needed", 2, None),
+        ("all but one", 2, -1),
+        ("all", 2, 0),
+        ("all, with four seeds", 4, 0),
+    )
+    seen = {}
+    for name, seeds, short in cases:
+        game = Game(level=0)
+        game.set("LIVES", seeds)
+        game.frame(count=5)
+        win(game, None if short is None else game.motes_in_level + short)
+        seen[name] = game.lives
+    in_level = []
+    for level in range(LEVELS):
+        game = Game(level=level)
+        game.frame(count=5)
+        in_level.append((game.motes_in_level, game.motes_needed))
+    expected = {
+        "the motes needed": 2,
+        "all but one": 2,
+        "all": 3,
+        "all, with four seeds": 4,
+    }
+    passed = (seen == expected
+              and in_level == [(18, 12), (18, 14), (18, 16), (18, 18),
+                               (0, 3)])
+    return passed, (seen, in_level)
 
 
 def check_level_select():
@@ -407,11 +439,49 @@ def check_jam():
     passed = (
         plain == [(0, 0, 0)]
         and plain_sounds == ["PS_SOUND_JAM"]
-        and decals == ["PIC_COG_TOP", "PIC_MOTH", "PIC_COG_BOTTOM"]
+        and decals[:2] == ["PIC_COG_TOP", "PIC_MOTH"]
+        and sorted(decals[2:]) == ["PIC_COG_LEFT", "PIC_COG_RIGHT"]
         and last == [(1, 2, 1), (2, 1, 1), (3, 0, 0)]
         and last_sounds == ["PS_SOUND_JAM"] * 3 + ["PS_SOUND_BED_READY"]
     )
     return passed, (plain, plain_sounds, decals, last, last_sounds)
+
+
+def check_cog_breaks():
+    """A jammed cog must break in three: two pieces swing out and fall.
+
+    The upper third stays, with the moth. The lower thirds part to the
+    left and the right, fall, and come to lie on the ground. The picture
+    must stay right all the while. (The pieces are already swinging when
+    blow returns, so only their later angles are seen here.)
+    """
+    game = Game(level=3)
+    game.place(340, 92, 10)
+    game.frame(count=5)
+    screen = core.Screen()
+    screen.render(game)
+    blow(game, (240, 60), (276, 60))
+    tracks, wrong, turns = {}, 0, set()
+    for _ in range(70):
+        game.place(240, 60)
+        hold(game, 1, settle=0, grace=43)
+        screen.render(game)
+        wrong += not same_picture(screen, game)
+        for index, kind, x, y in game.objects():
+            if kind == core.HALF:
+                tracks.setdefault(index, []).append((x, y))
+                turns.add(game.get("OBJECT_SPRITE", index))
+    starts = sorted(track[0][0] for track in tracks.values())
+    ends = sorted(track[-1][0] for track in tracks.values())
+    falls = [track[-1][1] - track[0][1] for track in tracks.values()]
+    decals = [core.PICTURES[game.get("DECAL_PICTURE", i)]
+              for i in range(game.decal_count)]
+    passed = (len(tracks) == 2 and not wrong
+              and ends[0] < starts[0] and ends[1] > starts[1]
+              and min(falls) > 60 and len(turns) >= 6
+              and core.HALF not in kinds(game) and len(decals) == 4)
+    return passed, (len(tracks), wrong, starts, ends, falls, len(turns),
+                    decals)
 
 
 def check_title_moth():
@@ -430,8 +500,8 @@ def check_title_moth():
 def check_twinkle():
     """Now and then a star of the night sky must grow and shrink again.
 
-    The title has that sky. In two minutes there must be a few
-    twinkles, each short and small, and the sky must be whole after.
+    The title has that sky. A twinkle must come every 5 seconds, give
+    or take 2, be short and small, and leave the sky whole.
     """
     game = Game()
     screen = core.Screen()
@@ -443,7 +513,8 @@ def check_twinkle():
 
     still = sky()
     twinkles, length, longest, widest, wrong = 0, 0, 0, 0, 0
-    for _ in range(120 * 30):
+    starts = []
+    for frame in range(120 * 30):
         game.frame()
         screen.render(game)
         now = sky()
@@ -452,7 +523,9 @@ def check_twinkle():
         if not changed:
             length = 0
             continue
-        twinkles += length == 0
+        if length == 0:
+            twinkles += 1
+            starts.append(frame)
         length += 1
         longest = max(longest, length)
         rows = [index // core.ROW_WORDS for index in changed]
@@ -460,9 +533,13 @@ def check_twinkle():
         widest = max(widest, max(rows) - min(rows) + 1,
                      (max(columns) - min(columns) + 1) * 16 - 16)
         wrong += not same_picture(screen, game)
-    passed = (4 <= twinkles <= 16 and longest <= 8 and widest <= 11
-              and not wrong and length == 0)
-    return passed, (twinkles, longest, widest, wrong)
+    gaps = [later - sooner for sooner, later in zip(starts, starts[1:])]
+    passed = (twinkles >= 20 and longest <= 8 and widest <= 11
+              and not wrong and length == 0
+              and min(gaps) >= 3 * 30 and max(gaps) <= 7 * 30
+              and len(set(gaps)) > 5)
+    return passed, (twinkles, longest, widest, wrong,
+                    min(gaps, default=0), max(gaps, default=0))
 
 
 
@@ -917,6 +994,7 @@ CHECKS = {
     "gameover": check_gameover,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "extra_seed": check_extra_seed,
     "level_select": check_level_select,
     "monster_speed": check_monster_speed,
     "moth": check_moth,
@@ -931,6 +1009,213 @@ for _level in range(LEVELS):
         lambda level=_level: check_walls(level))
     CHECKS[f"clean_screen{_level + 1}"] = (
         lambda level=_level: check_clean_screen(level))
+def check_guides():
+    """The rulers must mark the units of rooms.c, and leave no trace."""
+    def is_white(words, x, y):
+        return not words[y * core.ROW_WORDS + x // 16] >> (15 - x % 16) & 1
+
+    def fresh(game, shown):
+        screen = core.Screen()
+        screen.show_guides(shown)
+        screen.render(game)
+        return screen.words()
+
+    game = Game(level=3)
+    game.frame(count=5)
+    screen = core.Screen()
+    screen.render(game)
+    plain = screen.words()
+    screen.show_guides(True)
+    changed = screen.render(game)
+    words = screen.words()
+    bottom, right = core.HEIGHT - 12, core.WIDTH - 5
+    marks = {
+        # x 100 is at pixel 128: a tick as tall as the ruler
+        "x 100": all(is_white(words, 128, y)
+                     for y in range(bottom, core.HEIGHT)),
+        # x 10 and 60 have short ones, x 8 has none
+        "x 10": (is_white(words, 12, bottom + 2)
+                 and not is_white(words, 12, bottom + 3)),
+        "x 60": (is_white(words, 76, bottom + 2)
+                 and not is_white(words, 76, bottom + 3)),
+        "x 8": not is_white(words, 10, bottom + 1),
+        # y 100 is 84 units below the top, at pixel 28 + 117
+        "y 100": all(is_white(words, x, 145)
+                     for x in range(right, core.WIDTH)),
+        "y 60": (is_white(words, right + 2, 89)
+                 and not is_white(words, right + 3, 89)),
+        "all of it shown": changed == [(0, 0, core.WIDTH, core.HEIGHT)],
+        "differs": words != plain,
+    }
+    # sprites pass over the rulers and leave them whole
+    for _ in range(60):
+        game.frame(core.RIGHT)
+        screen.render(game)
+    marks["kept"] = screen.words() == fresh(game, True)
+    screen.show_guides(False)
+    screen.render(game)
+    marks["gone"] = screen.words() == fresh(game, False)
+    title = Game()
+    marks["not on the title"] = fresh(title, True) == fresh(title, False)
+    bad = [name for name, held in marks.items() if not held]
+    return not bad, bad
+
+
+ROOM_WIDTH, ROOM_TOP, ROOM_BOTTOM = 400, 16, 240
+# the arguments of each command that are an x and a y, with the size of
+# the thing there: (x, y, width, height); a number is a size in units,
+# a name stands for an argument, None for "not there"
+ROOM_PLACES = {
+    "C_BLOCK": [(1, 2, "3", "4")],
+    "C_FILL": [(1, 2, "3", "4")],
+    "C_DRAFT": [(1, 2, "3", "4")],
+    "C_PIC": [(1, 2, 8, 8)],
+    "C_THORN": [(0, 1, "2", 16)],
+    "C_HANG": [(0, 1, "2", 16)],
+    "C_STEAM": [(0, 1, 32, 1), (0, 2, 32, 1)],
+    "C_MOTE": [(1, 2, 16, 16)],
+    "C_BEETLE": [(0, 2, 24, 13), (1, 2, 24, 13)],
+    "C_SPIDER": [(0, 1, 24, 16), (0, 2, 24, 16)],
+    "C_DRIP": [(0, 1, 8, 1), (0, 2, 8, 1)],
+    "C_COG": [(0, 1, 32, 32)],
+    "C_BED": [(0, 1, 64, 24)],
+    "C_MOTH": [(0, 1, 24, 14)],
+}
+# a spike is 8 units wide: the width of a row is a multiple of that
+ROOM_SPIKES = {"C_THORN": 2, "C_HANG": 2}
+# two arguments of which the first must be the smaller
+ROOM_ORDER = {"C_STEAM": (1, 2), "C_BEETLE": (0, 1), "C_SPIDER": (1, 2),
+              "C_DRIP": (1, 2)}
+ROOM_MOVING = {"C_STEAM": 3, "C_MOTE": 1, "C_BEETLE": 1, "C_SPIDER": 1,
+               "C_DRIP": 1, "C_COG": 1, "C_MOTH": 1}
+ROOM_AREAS = {"C_BLOCK": 1, "C_THORN": 1, "C_HANG": 1, "C_STEAM": 1,
+              "C_DRAFT": 1, "C_BED": 2}
+
+
+def read_rooms(source, header):
+    """Return the rooms of rooms.c as lists of (command, arguments)."""
+    names = re.search(r"enum \{\s+C_END,(.*?)C_COMMAND_COUNT", header, re.S)
+    commands = ["C_END"] + re.findall(r"\b(C_\w+),", names[1])
+    counts = [int(count) for count in re.search(
+        r"ps_command_arguments\[C_COMMAND_COUNT\] = \{(.*?)\}", source,
+        re.S)[1].replace(",", " ").split()]
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    rooms, unread = {}, []
+    for name, body in re.findall(
+            r"const unsigned short (\w+)\[\] = \{(.*?)\};", source, re.S):
+        words = [word.strip() for word in body.split(",") if word.strip()]
+        room, position = [], 0
+        while position < len(words):
+            command = words[position]
+            if command not in commands:
+                # the commands before it took too many or too few numbers
+                before = ", ".join(
+                    [room[-1][0]] + [str(value) for value in room[-1][1]]
+                ) if room else "its start"
+                unread.append(
+                    f"{name}: \"{command}\" stands where a command should "
+                    f"be, after {before}: a command near there has the "
+                    "wrong number of arguments")
+                break
+            count = counts[commands.index(command)]
+            given = words[position + 1:position + 1 + count]
+            if len(given) < count or any(
+                    word.startswith("C_") for word in given):
+                unread.append(
+                    f"{name}: {command} needs {count} numbers, but has "
+                    "only " + (", ".join(
+                        word for word in given
+                        if not word.startswith("C_")) or "none"))
+                break
+            # a name such as TILE_SKY is no place; sums are for C_EDGES
+            room.append((command, [
+                sum(int(part) for part in word.split("+"))
+                if re.fullmatch(r"[\d+]+", word) else word
+                for word in given]))
+            position += 1 + count
+        rooms[name] = room
+    levels = [re.findall(r"\w+", names) for names in re.findall(
+        r"const unsigned short \*const \w+_rooms\[\] = \{(.*?)\}",
+        source, re.S)]
+    return rooms, levels, unread
+
+
+def room_faults(source, header):
+    """Return what is wrong with the numbers of the rooms."""
+    rooms, levels, faults = read_rooms(source, header)
+    for name, room in rooms.items():
+        moving = areas = lamps = vents = drafts = 0
+        for command, values in room:
+            what = f"{name}: {command}, " + ", ".join(map(str, values))
+            for x, y, width, height in ROOM_PLACES.get(command, ()):
+                width = values[int(width)] if isinstance(width, str) \
+                    else width
+                height = values[int(height)] if isinstance(height, str) \
+                    else height
+                if values[x] + width > ROOM_WIDTH:
+                    faults.append(f"{what} reaches x {values[x] + width}")
+                if (values[y] < ROOM_TOP
+                        or values[y] + height > ROOM_BOTTOM):
+                    faults.append(
+                        f"{what} is at y {values[y]} to "
+                        f"{values[y] + height}")
+                if values[x] % 2 or width % 2 or width <= 0 or height <= 0:
+                    faults.append(f"{what} has an odd x or no size")
+            if command in ROOM_SPIKES and values[ROOM_SPIKES[command]] % 8:
+                faults.append(f"{what} has a width that is not a multiple "
+                              "of 8, the width of a spike")
+            if command in ROOM_ORDER:
+                first, second = ROOM_ORDER[command]
+                if values[first] >= values[second]:
+                    faults.append(f"{what} has its two ends the wrong way")
+            moving += ROOM_MOVING.get(command, 0)
+            areas += ROOM_AREAS.get(command, 0)
+            lamps += command == "C_PIC" and values[0] == "PIC_LAMP"
+            vents += command == "C_STEAM" and values[2] < 239
+            drafts += command == "C_DRAFT"
+        # a cog that breaks adds a piece; the walls are up to 8 areas
+        moving += any(command == "C_COG" for command, _ in room)
+        for count, limit, kind in (
+                (moving, 16, "things that move"), (areas + 8, 64, "areas"),
+                (lamps, 6, "lamps"), (vents, 6, "vents"),
+                (drafts, 4, "drafts")):
+            if count > limit:
+                faults.append(f"{name} has {count} {kind}, more than {limit}")
+    for level in levels:
+        if len(level) < 12:
+            continue        # the last level has cogs for motes
+        numbers = sorted(values[0] for name in level
+                         for command, values in rooms[name]
+                         if command == "C_MOTE")
+        if numbers != list(range(18)):
+            faults.append(f"the level of {level[0]} has the motes {numbers}")
+    return faults
+
+
+def check_room_data():
+    """Everything in rooms.c must be inside its room and within limits."""
+    with open(os.path.join(core.ROOT, "core", "rooms.c")) as file:
+        source = file.read()
+    with open(os.path.join(core.ROOT, "core", "puffseed.h")) as file:
+        header = file.read()
+    faults = room_faults(source, header)
+    # the check has to find faults: here spikes that are twice too wide,
+    # a mote below the floor, a beetle whose ends are swapped, half a
+    # spike and an odd x
+    wrong = source + """
+static const unsigned short wrong_room[] = {
+    C_HANG, 224, 24, 352,  C_MOTE, 0, 100, 230,  C_BEETLE, 300, 200, 90,
+    C_THORN, 100, 212, 20,  C_COG, 101, 40,
+    C_END,
+};
+"""
+    found = [fault for fault in room_faults(wrong, header)
+             if fault.startswith("wrong_room")]
+    if len(found) != 5:
+        faults.append(f"5 faults were planted, but found were {found}")
+    return not faults, faults
+
+
 def check_version():
     """The title, the version resource and the About box must agree."""
     with open(os.path.join(core.ROOT, "core", "render.h")) as file:
@@ -1007,6 +1292,9 @@ def check_title_choices():
 
 CHECKS["title_choices"] = check_title_choices
 CHECKS["menus"] = check_menus
+CHECKS["guides"] = check_guides
+CHECKS["room_data"] = check_room_data
+CHECKS["cog_breaks"] = check_cog_breaks
 CHECKS["draft"] = check_draft
 CHECKS["twinkle"] = check_twinkle
 CHECKS["title_steam"] = check_title_steam

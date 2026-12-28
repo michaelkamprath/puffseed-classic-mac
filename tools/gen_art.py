@@ -262,6 +262,33 @@ for number in (0, 1):
     canvas.ellipse(11.5, 7.5, 1.5, 5, solid)
     emit(f"moth{number}", canvas)
     moths.append(canvas)
+# The moth that stays in a cog it has jammed: its wings folded down
+# along its body, its feelers drooping. '#' is white, ',' stippled.
+MOTH_FOLDED = (
+    "..........##.......##..........",
+    ".........#..#.....#..#.........",
+    ".........#...#...#...#.........",
+    "..............###..............",
+    "............#######............",
+    "..........###,###,###..........",
+    ".........##,,,###,,,##.........",
+    "........##,,,,###,,,,##........",
+    "........#,,,,,###,,,,,#........",
+    ".......##,,,,,###,,,,,##.......",
+    ".......#,,,,,,###,,,,,,#.......",
+    ".......#,,,,,,###,,,,,,#.......",
+    ".......#,,,,,,###,,,,,,#.......",
+    ".......##,,,,##.##,,,,##.......",
+    "........##,,##...##,,##........",
+    ".........####.....####.........",
+)
+canvas = Canvas(0, 0)
+canvas.width, canvas.height = len(MOTH_FOLDED[0]), len(MOTH_FOLDED)
+for y, row in enumerate(MOTH_FOLDED):
+    for x, mark in enumerate(row):
+        if mark != ".":
+            canvas.put(x, y, 1 if mark == "#" else half(x, y))
+emit("moth_folded", canvas)
 
 # ---- spider, drip, sun mote, cog ----
 # The spider hangs head down: a round back with an hourglass on it, a
@@ -340,36 +367,146 @@ for number in (0, 1):
             7.5 + math.sin(angle) * long_ray,
         )
     emit(f"mote{number}", canvas)
-cogs = []
+def cog_at(number, x, y):
+    """What a cog shows at a place in its picture, in pixels.
+
+    Returns 1 for white, 0 for black, "half" for its stippled ring and
+    None outside it. number is the step of its turning.
+    """
+    dx = (x + 0.5) / SCALE_X - 16
+    dy = (y + 0.5) / SCALE_Y - 16
+    distance = math.hypot(dx, dy)
+    turn = math.degrees(math.atan2(dy, dx)) - number * 15
+    angle = turn % 45
+    radius = 15.6 if angle < 22 else 12
+    if distance > radius:
+        return None
+    rim = distance > radius - 1.3
+    tooth_side = distance > 11.2 and (
+        angle < 1.6 or angle > 43.4 or 20.4 < angle < 23.6)
+    hub = 6.6 < distance < 7.6 or distance < 2.4
+    spoke = 2.4 <= distance <= 6.6 and (turn % 90) < 9
+    if rim or tooth_side or hub or spoke:
+        return 1
+    return "half" if distance > 7.6 else 0
+
+
 for number in range(3):
     canvas = Canvas(32, 32)
     for y in range(canvas.height):
         for x in range(canvas.width):
-            dx = (x + 0.5) / SCALE_X - 16
-            dy = (y + 0.5) / SCALE_Y - 16
-            distance = math.hypot(dx, dy)
-            turn = math.degrees(math.atan2(dy, dx)) - number * 15
-            angle = turn % 45
-            radius = 15.6 if angle < 22 else 12
-            if distance > radius:
-                continue
-            rim = distance > radius - 1.3
-            tooth_side = distance > 11.2 and (
-                angle < 1.6 or angle > 43.4 or 20.4 < angle < 23.6)
-            hub = 6.6 < distance < 7.6 or distance < 2.4
-            spoke = 2.4 <= distance <= 6.6 and (turn % 90) < 9
-            if rim or tooth_side or hub or spoke:
-                canvas.put(x, y)
-            elif distance > 7.6:
-                canvas.put(x, y, half(x, y))
-            else:
-                canvas.put(x, y, 0)
+            value = cog_at(number, x, y)
+            if value is not None:
+                canvas.put(x, y, half(x, y) if value == "half" else value)
     emit(f"cog{number}", canvas)
-    cogs.append(canvas)
-# a broken cog: its upper half stays, with the moth in it; the lower falls
-COG_SPLIT = pixel_y(16)
-emit("cog_top", cogs[0].rows(0, COG_SPLIT))
-emit("cog_bottom", cogs[0].rows(COG_SPLIT, cogs[0].height - COG_SPLIT))
+
+# A broken cog. Three cracks run from its middle, up to the left, up to
+# the right and down, a little uneven. The upper third stays where it
+# is, with the moth in it. The two lower thirds swing outwards about the
+# lowest point of the rim and fall: each is drawn here at every angle
+# that the game shows, because nothing turns a picture while it plays.
+# All pieces of a side share one frame, COG_PIECE_ORIGIN from the cog's
+# corner, so that the game only has to move it.
+COG_MIDDLE_X, COG_MIDDLE_Y = 20.5, 22.5     # pixels in its picture
+COG_HINGE_Y = COG_MIDDLE_Y + 21.5
+COG_CRACKS = (-150.0, -30.0, 90.0)          # degrees, y pointing down
+COG_ANGLES = 8                              # steps of 10 degrees
+# A crack is straight runs between a few uneven corners: how far along
+# it from the middle, and how far to its side, in pixels. Each crack
+# has its own.
+COG_CRACK_CORNERS = (
+    ((0, 0), (5, 2), (9, -3), (13, 2), (17, -2), (21, 3), (26, -1)),
+    ((0, 0), (4, -2), (8, 3), (13, -2), (16, 3), (20, -3), (26, 1)),
+    ((0, 0), (5, -3), (9, 2), (12, -1), (17, 3), (21, -2), (26, 2)),
+)
+# the pieces on either side of each crack, turning clockwise
+COG_CRACK_SIDES = ((1, 0), (0, 2), (2, 1))
+
+
+def cog_crack_sway(crack, along):
+    """Return how far a crack is to its side, a way along it."""
+    corners = COG_CRACK_CORNERS[crack]
+    for (start, low), (end, high) in zip(corners, corners[1:]):
+        if start <= along <= end:
+            return low + (high - low) * (along - start) / (end - start)
+    return corners[-1][1]
+
+
+def cog_piece_at(x, y):
+    """Return the piece of a place (0 upper, 1 left, 2 right) and its
+    distance from the nearest crack, both in pixels."""
+    dx, dy = x - COG_MIDDLE_X, y - COG_MIDDLE_Y
+    distance = math.hypot(dx, dy)
+    direction = math.degrees(math.atan2(dy, dx))
+    turns = [math.radians((direction - crack + 180) % 360 - 180)
+             for crack in COG_CRACKS]
+    crack = min(range(3), key=lambda index: abs(turns[index]))
+    beside = (distance * math.sin(turns[crack])
+              - cog_crack_sway(crack, distance * math.cos(turns[crack])))
+    return COG_CRACK_SIDES[crack][beside >= 0], abs(beside)
+
+
+def cog_piece(piece, degrees):
+    """Return the pixels of a piece, swung outwards: {(x, y): value}."""
+    turn = math.radians(degrees if piece == 2 else -degrees)
+    pixels = {}
+    for y in range(-30, 110):
+        for x in range(-60, 110):
+            # where this place was in the whole cog
+            across, down = x - COG_MIDDLE_X, y - COG_HINGE_Y
+            from_x = (COG_MIDDLE_X + across * math.cos(turn)
+                      + down * math.sin(turn))
+            from_y = (COG_HINGE_Y - across * math.sin(turn)
+                      + down * math.cos(turn))
+            value = cog_at(0, from_x, from_y)
+            if value is None:
+                continue
+            owner, near = cog_piece_at(from_x, from_y)
+            if owner != piece:
+                continue
+            if near < 0.8 and piece:
+                value = 1                   # the broken face
+            pixels[(x, y)] = half(x, y) if value == "half" else value
+    # a crack can cut a crumb off a tooth: only what hangs together stays
+    crumbs, seen = [], set()
+    for start in pixels:
+        if start in seen:
+            continue
+        crumb, waiting = [], [start]
+        seen.add(start)
+        while waiting:
+            x, y = waiting.pop()
+            crumb.append((x, y))
+            for near_x in (x - 1, x, x + 1):
+                for near_y in (y - 1, y, y + 1):
+                    if (near_x, near_y) in pixels and (
+                            near_x, near_y) not in seen:
+                        seen.add((near_x, near_y))
+                        waiting.append((near_x, near_y))
+        crumbs.append(crumb)
+    largest = max(crumbs, key=len)
+    return {place: pixels[place] for place in largest}
+
+
+canvas = Canvas(32, 32)
+for (x, y), value in cog_piece(0, 0).items():
+    canvas.put(x, y, value)
+emit("cog_top", canvas)
+cog_piece_origins = []
+for piece in (1, 2):
+    frames = [cog_piece(piece, 10 * step) for step in range(COG_ANGLES)]
+    left = min(x for frame in frames for x, _ in frame)
+    top = min(y for frame in frames for _, y in frame)
+    right = max(x for frame in frames for x, _ in frame)
+    bottom = max(y for frame in frames for _, y in frame)
+    cog_piece_origins.append((left, top))
+    for step, frame in enumerate(frames):
+        canvas = Canvas(0, 0)
+        canvas.width = (right - left + 16) // 16 * 16
+        canvas.height = bottom - top + 1
+        for (x, y), value in frame.items():
+            canvas.put(x - left, y - top, value)
+        emit(f"piece{(piece - 1) * COG_ANGLES + step}", canvas)
 
 # ---- scenery ----
 # steam vent: a pipe that comes up through the floor, seen a little
@@ -419,23 +556,37 @@ canvas.ink |= front.ink
 canvas.dark = (canvas.dark | front.dark) - canvas.ink
 emit("vent", canvas)
 emit("vent_front", front, "none")
-for name, up in (("thorn", 1), ("hang", 0)):
-    canvas = Canvas(16, 16)
+# Spikes: what hurts the seed on floors and under things. An iron
+# spike on a bar, lit from the left, one to a column of the room, in
+# four heights that follow the column so that a row of them is uneven.
+# A column is 10 or 11 pixels wide; the bar is 11, so that it joins.
+SPIKE_WIDTH, SPIKE_HEIGHT = 11, 23
+SPIKE_TALL = (19, 16, 18, 15)
 
-    def mirror(y):
-        return y if up else 15 - y
 
-    for base_x, tip in ((2, 3), (6, 0), (10, 4), (13, 1)):
-        canvas.line(base_x, mirror(15), base_x + 1, mirror(tip))
-        canvas.line(base_x + 2, mirror(15), base_x + 1, mirror(tip))
-        canvas.line(base_x + 1, mirror(15), base_x + 1, mirror(tip + 4))
-    for step in range(64):
-        x = step / 4
-        canvas.dot(x, mirror(13.2 + (int(x) // 2 % 2) * 0.9))
-    for x, y in ((0, 9), (4, 7), (9, 8), (15, 6)):
-        canvas.dot(x, mirror(y))
-        canvas.dot(x + (1 if x < 8 else -1), mirror(y + 1))
-    emit(name, canvas)
+def spike(tall, hangs):
+    canvas = Canvas(0, 0)
+    canvas.width, canvas.height = SPIKE_WIDTH, SPIKE_HEIGHT
+
+    def put(x, y, value):
+        canvas.put(x, SPIKE_HEIGHT - 1 - y if hangs else y, value)
+
+    centre = 4
+    for row in range(tall):
+        reach = 3 - (row * 4) // tall       # half its width at this row
+        for x in range(centre - reach, centre + reach + 1):
+            lit = x <= centre or x == centre + reach
+            put(x, 19 - row, 1 if lit else half(x, row))
+    for x in range(SPIKE_WIDTH):
+        put(x, 20, 1)
+        put(x, 21, 0)
+        put(x, 22, 1)
+    return canvas
+
+
+for hangs in (0, 1):
+    for number, tall in enumerate(SPIKE_TALL):
+        emit(f"spike{hangs * len(SPIKE_TALL) + number}", spike(tall, hangs))
 # potted fern
 canvas = Canvas(32, 32)
 for i in range(11):
@@ -874,14 +1025,17 @@ SPRITES = [
     "steam0", "steam1", "steam2", "mote0", "mote1",
     "beetle_right0", "beetle_right1", "beetle_left0", "beetle_left1",
     "spider0", "spider1", "drip0", "drip1", "drip2",
-    "cog0", "cog1", "cog2", "moth0", "moth1", "cog_bottom",
+    "cog0", "cog1", "cog2", "moth0", "moth1",
 ]
 PICTURES = [
     "fern", "can", "lamp", "moon", "web", "vine", "logo", "bed", "scope",
-    "vent", "thorn", "hang", "bud", "opening", "bloom",
-    "cog_top", "cog_bottom", "moth0",
+    "vent", "bud", "opening", "bloom",
+    "cog_top", f"piece{COG_ANGLES - 1}", f"piece{2 * COG_ANGLES - 1}",
+    "moth_folded",
 ]
 FLAMES = [f"flame{number}" for number in range(len(FLAME_SHAPES))]
+SPIKES = [f"spike{number}" for number in range(2 * len(SPIKE_TALL))]
+PIECES = [f"piece{number}" for number in range(2 * COG_ANGLES)]
 TILES = ["pane", "brick", "sky", "pipe", "clock", "chart"]
 
 
@@ -912,7 +1066,8 @@ def write_source():
         out.append("};")
     sizes = {name: (width, height) for name, width, height, _ in art}
     for table, names in (("ps_sprites", SPRITES), ("ps_pictures", PICTURES),
-                         ("ps_flames", FLAMES)):
+                         ("ps_flames", FLAMES), ("ps_spikes", SPIKES),
+                         ("ps_pieces", PIECES)):
         out.append(f"const ps_art {table}[] = {{")
         for name in names:
             width, height = sizes[name]
@@ -921,6 +1076,11 @@ def write_source():
     width, height = sizes["vent_front"]
     out.append("const ps_art ps_vent_front = "
                f"{{ {width}, {height}, vent_front_rows }};")
+    out.append("/* where the frame of a cog's left and right piece is, in")
+    out.append("   pixels from the corner of the cog */")
+    out.append("const short ps_piece_origin[2][2] = {")
+    out += [f"    {{ {x}, {y} }}," for x, y in cog_piece_origins]
+    out.append("};")
     out.append("/* the large stars of the sky: column and row in its tile */")
     out.append("const unsigned char ps_sky_stars[][2] = {")
     out += [f"    {{ {x}, {y} }}," for x, y in STARS[::5]]
@@ -1009,11 +1169,24 @@ SMALL_SEED = [
 ]
 
 
-def write_icon():
-    """Write mac/icon.r: the seed on a grey disc, 32 x 32, and its mask.
+CUSTOM_ICON = -16455    # kCustomIconResource
 
-    The disc has a black rim of two pixels, and the seed is white with a
-    black edge of one pixel, so it stands out from the grey.
+
+def icon_shade(x, y):
+    """Whether a pixel of the icon's ground is black.
+
+    A quarter of them, each row two pixels on from the one above: a
+    light grey without lines of dots.
+    """
+    return (x + 2 * y) % 4 == 0
+
+
+def icon_pixels(shade=icon_shade):
+    """Return the black pixels of the large icon, and its mask.
+
+    The seed on a grey disc, 32 x 32. The disc has a black rim of two
+    pixels, and the seed is white with a black edge of one pixel, so it
+    stands out from the grey. shade says which pixels make the grey.
     """
     def within(radius):
         return {(x, y) for x in range(32) for y in range(32)
@@ -1044,8 +1217,13 @@ def write_icon():
                 white.add((x, y))
     edge = {(x + dx, y + dy) for x, y in white for dx in (-1, 0, 1)
             for dy in (-1, 0, 1)} - white
-    grey = {(x, y) for x, y in inside if (x + y) & 1}
-    black = ((disc - inside) | edge | (grey - white)) & disc
+    grey = {(x, y) for x, y in inside if shade(x, y)}
+    return ((disc - inside) | edge | (grey - white)) & disc, disc
+
+
+def write_icon():
+    """Write mac/icon.r: the large icon and the small one, each twice."""
+    black, disc = icon_pixels()
 
     def rows(points):
         """Return each row of the icon as eight hexadecimal digits."""
@@ -1055,14 +1233,7 @@ def write_icon():
             for y in range(32)
         ]
 
-    lines = [
-        "/* GENERATED by tools/gen_art.py - do not edit */",
-        "",
-        "data 'ICN#' (128) {",
-    ]
-    lines += [f'    $"{row}"' for row in rows(black)]
-    lines += [f'    $"{row}"' for row in rows(disc)]
-    lines += ["};", ""]
+    large = [f'    $"{row}"' for row in rows(black) + rows(disc)]
     # The small icon, for the application menu and the Finder's lists:
     # the seed alone, black, because a disc of 16 pixels leaves it no
     # room. Its mask is one pixel wider, a white edge on any ground.
@@ -1070,14 +1241,20 @@ def write_icon():
              for x, dot in enumerate(row) if dot == "#"}
     cover = {(x + dx, y + dy) for x, y in small for dx in (-1, 0, 1)
              for dy in (-1, 0, 1)}
-    lines.append("data 'ics#' (128) {")
-    for points in (small, cover):
-        lines += [
-            '    $"%04X"' % sum(1 << (15 - x) for x in range(16)
-                              if (x, y) in points)
-            for y in range(16)
-        ]
-    lines += ["};", ""]
+    little = [
+        '    $"%04X"' % sum(1 << (15 - x) for x in range(16)
+                          if (x, y) in points)
+        for points in (small, cover) for y in range(16)
+    ]
+    # Each icon twice. 128 is the one the bundle names: the Finder
+    # copies it into its desktop database. CUSTOM_ICON is where System 7
+    # looks in a file whose Finder flags say "has a custom icon", and
+    # that needs no database: it also shows on a locked disk, where the
+    # Finder can record nothing and would show a plain application.
+    lines = ["/* GENERATED by tools/gen_art.py - do not edit */", ""]
+    for number in (128, CUSTOM_ICON):
+        lines += [f"data 'ICN#' ({number}) {{", *large, "};", ""]
+        lines += [f"data 'ics#' ({number}) {{", *little, "};", ""]
     with open(os.path.join(ROOT, "mac", "icon.r"), "w") as file:
         file.write("\n".join(lines))
 

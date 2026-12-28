@@ -28,6 +28,8 @@
 #define PS_MAX_LAMPS 6          /* in a room; more stay still */
 #define PS_MAX_VENTS 6
 #define PS_FLAME_SHAPES 6
+#define PS_PIECE_ANGLES 8       /* pictures of each piece of a cog */
+#define PS_SPIKE_SHAPES 4       /* heights of a spike, by its column */
 #define PS_MAX_DRAFTS 4
 #define PS_SKY_STARS 5          /* large stars in the sky's tile */
 #define PS_MAX_STARS 60         /* of them on the screen */
@@ -42,6 +44,11 @@ typedef struct {
 extern const ps_art ps_sprites[];       /* by SPRITE_... */
 extern const ps_art ps_pictures[];      /* by PIC_... */
 extern const ps_art ps_flames[];        /* PS_FLAME_SHAPES of them */
+extern const ps_art ps_spikes[];        /* standing, then hanging */
+extern const ps_art ps_pieces[];        /* a broken cog's lower pieces:
+                                           left then right, by angle */
+extern const short ps_piece_origin[2][2];   /* of their frames, in pixels
+                                               from the cog's corner */
 extern const ps_art ps_vent_front;      /* the near side of a vent */
 extern const unsigned char ps_sky_stars[][2];   /* PS_SKY_STARS of them */
 extern const unsigned short *const ps_tiles[];  /* 8 words x 112 rows */
@@ -89,8 +96,14 @@ typedef struct {
     unsigned char has_sky;      /* the room's backdrop is the night sky */
     unsigned char twinkle_size; /* 0: no star is larger than it was */
     short twinkle_star;         /* the one that is, of stars[] */
+    short twinkle_asked;        /* the one chosen; it may be covered */
     short star_count;           /* large stars with nothing on them */
     short stars[PS_MAX_STARS][2];   /* their middles */
+    /* the guides for changing rooms, see ps_show_guides */
+    unsigned char guides_wanted;
+    unsigned char guides_drawn;
+    unsigned char guide_level;  /* of the room that is shown */
+    unsigned char guide_room;
     unsigned char hud[8];
     unsigned short hud_score;
     unsigned char title_difficulty;
@@ -100,5 +113,13 @@ typedef struct {
 
 void ps_screen_start(ps_screen *screen);
 void ps_render(ps_screen *screen, const ps_game *game);
+
+/*
+ * Guides for whoever changes the rooms: rulers along the bottom, in
+ * columns, and along the right side, in rows, as core/rooms.c counts
+ * them, and the level and the room's number in the corner between
+ * them. The next ps_render draws the room anew, with or without them.
+ */
+void ps_show_guides(ps_screen *screen, int shown);
 
 #endif

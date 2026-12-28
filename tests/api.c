@@ -41,6 +41,7 @@ long ps_test_get(const ps_game *game, int field, int index)
     case F_PUFFS_MAX: return game->puffs_max;
     case F_MOTE_COUNT: return game->mote_count;
     case F_MOTES_NEEDED: return game->motes_needed;
+    case F_MOTES_IN_LEVEL: return game->motes_in_level;
     case F_SCORE: return game->score;
     case F_BEST_SCORE: return game->best_score[index % PS_DIFFICULTIES];
     case F_MOTE_FLAG: return game->motes[index % PS_MOTE_FLAGS];

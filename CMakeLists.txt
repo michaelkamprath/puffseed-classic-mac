@@ -19,6 +19,15 @@ add_application(Puffseed
     mac/puffseed.r
 )
 
+# Rez does not tell CMake which files a resource file includes, so a
+# new icon or sound would not reach the application.
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/puffseed.r.rsrc.bin
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mac/icon.r
+            ${CMAKE_CURRENT_SOURCE_DIR}/mac/sounds.r
+    APPEND
+)
+
 set_target_properties(Puffseed PROPERTIES
     COMPILE_OPTIONS -ffunction-sections
     LINK_FLAGS "-Wl,-gc-sections -Wl,--mac-single"

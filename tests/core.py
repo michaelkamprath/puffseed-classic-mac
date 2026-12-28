@@ -79,6 +79,7 @@ _library.ps_place.argtypes = [
 _library.ps_test_screen_new.restype = ctypes.c_void_p
 _library.ps_test_screen_free.argtypes = [ctypes.c_void_p]
 _library.ps_render.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_library.ps_show_guides.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _library.ps_test_bitmap.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _library.ps_test_bitmap.restype = ctypes.POINTER(ctypes.c_ushort)
 _library.ps_test_saver_has_the_screen.argtypes = [ctypes.c_long]
@@ -106,6 +107,10 @@ class Screen:
                   for part in range(4))
             for index in range(_library.ps_test_dirty_count(self.pointer))
         ]
+
+    def show_guides(self, shown):
+        """Ask for the rulers and the room's number, or for none."""
+        _library.ps_show_guides(self.pointer, int(shown))
 
     def words(self, background=False):
         """Return the bitmap as a list of 16 bit words."""

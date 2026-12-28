@@ -50,6 +50,11 @@
 #define REFILL_TIME FRAMES(16)
 #define LOSE_TIME FRAMES(36)
 #define CRASH_TIME FRAMES(50)   /* from the last jam until the wreck is gone */
+#define PIECE_ANGLES 8          /* pictures of each piece of a broken cog */
+#define PIECE_SWING 6           /* frames in which a piece swings out */
+#define PIECE_SWING_ANGLES 4    /* how far: 40 degrees */
+#define PIECE_TURN_FRAMES 3     /* frames for each angle more as it falls */
+#define PIECE_LANDS 184         /* the row where it comes to lie */
 #define HOLD_TIME FRAMES(45)    /* before a message can be dismissed */
 #define BLOOM_RISE_TIME 22      /* the bud rises 49 rows */
 #define BLOOM_OPEN_TIME 4
@@ -102,11 +107,11 @@ static void add_zone(ps_game *game, int type, int left, int right,
     zone->bottom = (short)bottom;
 }
 
-/* a zone for column, y, columns, height */
+/* a zone for x, y, width, height; zones count x in half units */
 static void add_zone_area(ps_game *game, int type,
-                          const unsigned char *area)
+                          const unsigned short *area)
 {
-    add_zone(game, type, area[0] * 4, (area[0] + area[2]) * 4 - 1,
+    add_zone(game, type, area[0] / 2, (area[0] + area[2]) / 2 - 1,
              area[1], area[1] + area[3] - 1);
 }
 
@@ -135,13 +140,13 @@ static ps_object *new_object(ps_game *game, int type, long x, long y,
     return object;
 }
 
-static void run_room(ps_game *game, const unsigned char *room,
+static void run_room(ps_game *game, const unsigned short *room,
                      int with_objects);
 
 /* a wisp more for each of these units of height; rooms have all three */
 #define SHORT_STEAM 60
 
-static void add_steam(ps_game *game, const unsigned char *a)
+static void add_steam(ps_game *game, const unsigned short *a)
 {
     int top = a[1];
     /*
@@ -152,10 +157,10 @@ static void add_steam(ps_game *game, const unsigned char *a)
      */
     int highest = a[2] < 239 ? a[2] - 16 : a[2] - 22;
     int quarter = (highest - top) >> 2;
-    long x = a[0] * 8 + 8;
+    long x = a[0] + 8;
     ps_object *wisp;
 
-    add_zone(game, PS_ZONE_STEAM, a[0] * 4, a[0] * 4 + 15, a[1], a[2]);
+    add_zone(game, PS_ZONE_STEAM, a[0] / 2, a[0] / 2 + 15, a[1], a[2]);
     /* three wisps, spread out; a short column has fewer */
     wisp = new_object(game, PS_OBJECT_STEAM, x, top, 8, 10);
     wisp->limit_low = (short)top;
@@ -175,7 +180,7 @@ static void add_steam(ps_game *game, const unsigned char *a)
 }
 
 static void run_command(ps_game *game, int command,
-                        const unsigned char *a, int with_objects)
+                        const unsigned short *a, int with_objects)
 {
     ps_object *object;
     int side;
@@ -192,24 +197,25 @@ static void run_command(ps_game *game, int command,
         break;
     case C_THORN:
     case C_HANG:
-        add_zone(game, PS_ZONE_THORN, a[0] * 4 + 2,
-                 (a[0] + 2 * a[2]) * 4 - 3, a[1] + 3, a[1] + 12);
+        /* a little inside the picture of the spikes */
+        add_zone(game, PS_ZONE_THORN, a[0] / 2 + 2,
+                 (a[0] + a[2]) / 2 - 3, a[1] + 3, a[1] + 12);
         break;
     case C_DRAFT:
         add_zone_area(game, a[0], a + 1);
         break;
     case C_BED:
-        game->bed_column = a[0];
-        add_zone(game, PS_ZONE_BED, a[0] * 4, a[0] * 4 + 31,
+        game->bed_column = (unsigned char)(a[0] / 8);
+        add_zone(game, PS_ZONE_BED, a[0] / 2, a[0] / 2 + 31,
                  a[1] + 2, a[1] + 8);
-        add_zone(game, PS_ZONE_SOLID, a[0] * 4, (a[0] + 8) * 4 - 1,
+        add_zone(game, PS_ZONE_SOLID, a[0] / 2, a[0] / 2 + 31,
                  a[1] + 10, a[1] + 23);
         break;
     case C_STEAM:
         if (with_objects) {
             add_steam(game, a);
         } else {
-            add_zone(game, PS_ZONE_STEAM, a[0] * 4, a[0] * 4 + 15,
+            add_zone(game, PS_ZONE_STEAM, a[0] / 2, a[0] / 2 + 15,
                      a[1], a[2]);
         }
         break;
@@ -223,34 +229,35 @@ static void run_command(ps_game *game, int command,
     case C_MOTE:
         if (game->motes[a[0] % PS_MOTE_FLAGS])
             break;
-        object = new_object(game, PS_OBJECT_MOTE, a[1] * 2, a[2], 7, 15);
+        object = new_object(game, PS_OBJECT_MOTE, a[1], a[2], 7, 15);
         object->mote_id = a[0];
         break;
     case C_BEETLE:
-        object = new_object(game, PS_OBJECT_BEETLE, a[0] * 2, a[2],
+        object = new_object(game, PS_OBJECT_BEETLE, a[0], a[2],
                             11, 12);
-        object->limit_low = a[0];
-        object->limit_high = a[1];
+        /* where it turns round, in half units as half_x counts */
+        object->limit_low = a[0] / 2;
+        object->limit_high = a[1] / 2;
         break;
     case C_SPIDER:
-        object = new_object(game, PS_OBJECT_SPIDER, a[0] * 8 - 8, a[1],
-                            10, 14);
+        object = new_object(game, PS_OBJECT_SPIDER, a[0], a[1], 10, 14);
         object->limit_low = a[1];
         object->limit_high = a[2];
         break;
     case C_DRIP:
-        object = new_object(game, PS_OBJECT_DRIP, a[0] * 8, a[1], 3, 9);
+        object = new_object(game, PS_OBJECT_DRIP, a[0], a[1], 3, 9);
         object->limit_low = a[1];
         object->limit_high = a[2];
-        object->age = ((a[0] * 4) & 31) * PS_ONE;
+        /* drips of a room start at different times */
+        object->age = ((a[0] / 2) & 31) * PS_ONE;
         break;
     case C_COG:
-        new_object(game, PS_OBJECT_COG, a[0] * 8, a[1], 15, 31);
+        new_object(game, PS_OBJECT_COG, a[0], a[1], 15, 31);
         break;
     case C_MOTH:
         /* its limits hold the perch: x/2, y */
-        object = new_object(game, PS_OBJECT_MOTH, a[0] * 8, a[1], 11, 13);
-        object->limit_low = a[0] * 4;
+        object = new_object(game, PS_OBJECT_MOTH, a[0], a[1], 11, 13);
+        object->limit_low = a[0] / 2;
         object->limit_high = a[1];
         if (ps_levels[game->level].is_boss && game->mote_count == 0
                 && game->has_player) {
@@ -264,7 +271,7 @@ static void run_command(ps_game *game, int command,
     }
 }
 
-static void run_room(ps_game *game, const unsigned char *room,
+static void run_room(ps_game *game, const unsigned short *room,
                      int with_objects)
 {
     for (;;) {
@@ -280,7 +287,7 @@ static void run_room(ps_game *game, const unsigned char *room,
 }
 
 /* Sets up the zones and objects of a room; the renderer draws it. */
-static void load_room(ps_game *game, const unsigned char *room)
+static void load_room(ps_game *game, const unsigned short *room)
 {
     game->room = room;
     game->zone_count = 0;
@@ -688,10 +695,10 @@ static void add_decal(ps_game *game, int picture, int x, int y)
 }
 
 /*
- * A cog turns until a moth is blown into it. Then it breaks in two: the
- * upper half becomes a part of the room, with the moth in it, and the
- * lower one falls. In a boss level that is the goal, and it makes the
- * machine angrier.
+ * A cog turns until a moth is blown into it. Then it breaks in three:
+ * the upper third becomes a part of the room, with the moth in it, and
+ * the two lower thirds swing outwards and fall. In a boss level that is
+ * the goal, and it makes the machine angrier.
  */
 static void update_cog(ps_game *game, ps_object *object)
 {
@@ -700,6 +707,7 @@ static void update_cog(ps_game *game, ps_object *object)
     int y = pixel_y(object);
     int moth_dx = game->moth_x - half_x(object);
     int moth_dy = game->moth_y - y;
+    ps_object *other;
 
     if (game->moth_state != 1 || moth_dx < -11 || moth_dx > 15
             || moth_dy < -13 || moth_dy > 31) {
@@ -710,11 +718,20 @@ static void update_cog(ps_game *game, ps_object *object)
     }
     game->moth_state = 2;
     add_decal(game, PIC_COG_TOP, x, y);
-    add_decal(game, PIC_MOTH, x, y + 10);
+    /* the moth, done for, in the middle of that third */
+    add_decal(game, PIC_MOTH, x + 4, y + 2);
+    /* the cog becomes the left piece, and the right one is new */
     object->type = PS_OBJECT_HALF;
-    object->y += 16 * PS_ONE;
+    object->direction = 0;
     object->speed = 0;
-    show(object, SPRITE_HALF);
+    object->limit_low = 0;
+    show(object, 0);
+    other = new_object(game, PS_OBJECT_HALF, x, y, object->half_width,
+                       object->height);
+    other->x = object->x;
+    other->y = object->y;
+    other->limit_low = -1;      /* it runs in this frame already */
+    show(other, PIECE_ANGLES);
     play_sound(game, PS_SOUND_JAM);
     if (!level->is_boss)
         return;
@@ -724,17 +741,39 @@ static void update_cog(ps_game *game, ps_object *object)
         run_room(game, level->anger[game->mote_count - 1], 1);
 }
 
-/* the lower half of a broken cog falls on the thorns or the bed */
+/*
+ * A lower piece of a broken cog. It swings outwards for a moment, then
+ * falls on the thorns or the bed, turning and drifting further out.
+ * direction tells the side (0 left, 1 right), limit_low counts its
+ * frames, and its sprite is the piece at an angle: ps_pieces has
+ * PIECE_ANGLES of each side, 10 degrees apart.
+ */
 static void update_half(ps_game *game, ps_object *object)
 {
-    object->speed += SPEED_SCALE;
-    object->y += UNITS(object->speed >> (PS_FRACTION_BITS + 2));
-    if (pixel_y(object) < 200) {
-        show(object, SPRITE_HALF);
+    int side = object->direction ? 1 : 0;
+    int turn;
+
+    object->limit_low++;
+    if (object->limit_low <= PIECE_SWING) {
+        turn = object->limit_low * PIECE_SWING_ANGLES / PIECE_SWING;
+    } else {
+        long fall;
+
+        object->speed += SPEED_SCALE;
+        fall = UNITS(object->speed >> (PS_FRACTION_BITS + 2));
+        object->y += fall;
+        object->x += side ? fall / 4 : -(fall / 4);
+        turn = PIECE_SWING_ANGLES
+            + (object->limit_low - PIECE_SWING) / PIECE_TURN_FRAMES;
+        if (turn > PIECE_ANGLES - 1)
+            turn = PIECE_ANGLES - 1;
+    }
+    if (pixel_y(object) < PIECE_LANDS) {
+        show(object, side * PIECE_ANGLES + turn);
         return;
     }
-    add_decal(game, PIC_COG_BOTTOM,
-              (int)(object->x >> PS_FRACTION_BITS), 200);
+    add_decal(game, side ? PIC_COG_RIGHT : PIC_COG_LEFT,
+              (int)(object->x >> PS_FRACTION_BITS), PIECE_LANDS);
     object->type = PS_OBJECT_NONE;
     object->visible = 0;
 }
@@ -748,9 +787,18 @@ static long approach(long value, long target, long speed)
 /* clears the wreckage away: the room anew, but what moves in it stays */
 static void clear_wreckage(ps_game *game)
 {
+    int index;
+
     game->moth_state = 0;
     game->zone_count = 0;
     game->decal_count = 0;
+    /* a piece that is still in the air goes with the rest */
+    for (index = 0; index < game->object_count; index++) {
+        if (game->objects[index].type == PS_OBJECT_HALF) {
+            game->objects[index].type = PS_OBJECT_NONE;
+            game->objects[index].visible = 0;
+        }
+    }
     run_room(game, game->room, 0);
     game->room_serial++;
 }
@@ -921,6 +969,35 @@ static void show_title(ps_game *game)
     play_sound(game, PS_SOUND_TITLE);
 }
 
+/* how many motes the rooms of a level hold on this difficulty */
+static int count_motes(const ps_game *game, const ps_level *level)
+{
+    unsigned char found[PS_MOTE_FLAGS];
+    int rooms = level->is_boss ? 1 : PS_ROOMS_PER_LEVEL;
+    int index, count = 0;
+
+    for (index = 0; index < PS_MOTE_FLAGS; index++)
+        found[index] = 0;
+    for (index = 0; index < rooms; index++) {
+        const unsigned short *room = level->rooms[index];
+
+        for (;;) {
+            int command = *room++;
+
+            if (command == C_END || command >= C_COMMAND_COUNT)
+                break;
+            if (command == C_ONLY && room[0] != game->difficulty)
+                break;
+            if (command == C_MOTE && !found[room[0] % PS_MOTE_FLAGS]) {
+                found[room[0] % PS_MOTE_FLAGS] = 1;
+                count++;
+            }
+            room += ps_command_arguments[command];
+        }
+    }
+    return count;
+}
+
 static void start_level(ps_game *game)
 {
     const ps_level *level = &ps_levels[game->level];
@@ -944,6 +1021,7 @@ static void start_level(ps_game *game)
         game->visited[index] = 0;
     game->room_number = level->start_room;
     game->motes_needed = level->motes_needed;
+    game->motes_in_level = (unsigned char)count_motes(game, level);
     game->beetle_speed = level->beetle_speed;
     game->spider_speed = level->spider_speed;
     if (level->is_boss && game->difficulty == 2)
@@ -1071,7 +1149,8 @@ static void level_won(ps_game *game)
     game->level++;
     if (game->level < ps_level_count) {
         add_score(game, 500);
-        if (game->lives < 4)
+        /* a seed back, but only for a level with all its motes found */
+        if (game->lives < 4 && game->mote_count >= game->motes_in_level)
             game->lives++;
         play_sound(game, PS_SOUND_ROOTED);
     } else {

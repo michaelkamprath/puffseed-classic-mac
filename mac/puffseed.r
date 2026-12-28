@@ -44,10 +44,11 @@ resource 'MENU' (128) {
 };
 
 resource 'MENU' (129) {
-    129, textMenuProc, 0x7FFFFFFB, enabled, "Game",
+    129, textMenuProc, 0x7FFFFFF7, enabled, "Game",
     {
         "Sound", noIcon, "S", noMark, plain;
         "Show Speed", noIcon, "F", noMark, plain;
+        "Show Room Guides", noIcon, "R", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
         "Quit", noIcon, "Q", noMark, plain
     }

@@ -304,6 +304,8 @@ static void draw_backdrop(unsigned short *bitmap, int tile)
     }
 }
 
+#define THORN_HEIGHT 16         /* units that C_THORN and C_HANG take */
+
 /* whether a picture stands on something: then its bottom is placed */
 static int stands(int picture)
 {
@@ -313,7 +315,6 @@ static int stands(int picture)
     case PIC_BED:
     case PIC_SCOPE:
     case PIC_VENT:
-    case PIC_THORN:
         return 1;
     default:
         return 0;
@@ -323,8 +324,8 @@ static int stands(int picture)
 /* units: the height of each picture in the original */
 static const unsigned char picture_height[PIC_COUNT] = {
     32, 24, 32, 40, 32, 32, 40, 24, 32,
-    12, 16, 16, 50, 28, 64,
-    16, 16, 14
+    12, 50, 28, 64,
+    16, 16, 16, 14
 };
 
 /* draws a picture at column x and row y, both in units */
@@ -337,26 +338,31 @@ static ps_rect draw_picture(unsigned short *bitmap, int picture,
 
     if (stands(picture))
         top = unit_y(y + picture_height[picture]) - art->height;
+    if (picture == PIC_COG_LEFT || picture == PIC_COG_RIGHT) {
+        /* a piece that has landed: where its frame is from the cog */
+        left += ps_piece_origin[picture == PIC_COG_RIGHT][0];
+        top += ps_piece_origin[picture == PIC_COG_RIGHT][1];
+    }
     blit(bitmap, art, left, top, 0, art->height);
     return art_rect(art, left, top, art->height);
 }
 
-/* column, y, columns, height in units to pixels */
-static ps_rect area_rect(const unsigned char *area)
+/* x, y, width, height in units to pixels */
+static ps_rect area_rect(const unsigned short *area)
 {
-    return make_rect(unit_x(area[0] * 8), unit_y(area[1]),
-                     unit_x((area[0] + area[2]) * 8),
+    return make_rect(unit_x(area[0]), unit_y(area[1]),
+                     unit_x(area[0] + area[2]),
                      unit_y(area[1] + area[3]));
 }
 
 /* a thread or chain: a line down the middle of each column */
-static void draw_chain(unsigned short *bitmap, const unsigned char *area)
+static void draw_chain(unsigned short *bitmap,
+                       const unsigned short *area)
 {
-    int column;
+    int left;
 
-    for (column = 0; column < area[2]; column++) {
-        int x = (unit_x((area[0] + column) * 8)
-                 + unit_x((area[0] + column + 1) * 8)) / 2 - 1;
+    for (left = area[0]; left < area[0] + area[2]; left += PS_COLUMN) {
+        int x = (unit_x(left) + unit_x(left + PS_COLUMN)) / 2 - 1;
 
         fill_white(bitmap, make_rect(x, unit_y(area[1]), x + 2,
                                      unit_y(area[1] + area[3])));
@@ -364,12 +370,12 @@ static void draw_chain(unsigned short *bitmap, const unsigned char *area)
 }
 
 static void draw_room(unsigned short *bitmap, const ps_game *game,
-                      const unsigned char *room);
+                      const unsigned short *room);
 
 static void draw_command(unsigned short *bitmap, const ps_game *game,
-                         int command, const unsigned char *a)
+                         int command, const unsigned short *a)
 {
-    unsigned char area[4];
+    unsigned short area[4];
     int index, side;
 
     switch (command) {
@@ -393,30 +399,43 @@ static void draw_command(unsigned short *bitmap, const ps_game *game,
             frame(bitmap, area_rect(a + 1));
         break;
     case C_PIC:
-        draw_picture(bitmap, a[0] % PIC_COUNT, a[1] * 8, a[2]);
+        draw_picture(bitmap, a[0] % PIC_COUNT, a[1], a[2]);
         break;
     case C_THORN:
     case C_HANG:
-        for (index = 0; index < a[2]; index++)
-            draw_picture(bitmap, command == C_THORN ? PIC_THORN : PIC_HANG,
-                         (a[0] + 2 * index) * 8, a[1]);
+        /*
+         * A spike to every 8 units of the width, from x on. Which of
+         * its heights a spike has follows its place across the room,
+         * so thorns that overlap draw the same spike there.
+         */
+        for (index = 0; index < a[2] / PS_COLUMN; index++) {
+            int left = a[0] + index * PS_COLUMN;
+            const ps_art *art = &ps_spikes[
+                (command == C_HANG ? PS_SPIKE_SHAPES : 0)
+                + left / PS_COLUMN % PS_SPIKE_SHAPES];
+            int top = command == C_HANG ? unit_y(a[1])
+                : unit_y(a[1] + THORN_HEIGHT) - art->height;
+
+            blit(bitmap, art, unit_x(left), top, 0, art->height);
+        }
         break;
     case C_STEAM:
         if (a[2] < 239)         /* else the steam is from the room below */
-            draw_picture(bitmap, PIC_VENT, a[0] * 8, a[2] - 11);
+            draw_picture(bitmap, PIC_VENT, a[0], a[2] - 11);
         break;
     case C_DRAFT:
         /* nothing that stands still: draw_dust shows it each frame */
         break;
     case C_SPIDER:
-        area[0] = a[0];
+        /* the thread, down the middle of the spider */
+        area[0] = (unsigned short)(a[0] + PS_COLUMN);
         area[1] = 24;
-        area[2] = 1;
-        area[3] = (unsigned char)(a[2] - 24);
+        area[2] = PS_COLUMN;
+        area[3] = (unsigned short)(a[2] - 24);
         draw_chain(bitmap, area);
         break;
     case C_BED:
-        draw_picture(bitmap, PIC_BED, a[0] * 8, a[1]);
+        draw_picture(bitmap, PIC_BED, a[0], a[1]);
         break;
     default:
         break;
@@ -424,7 +443,7 @@ static void draw_command(unsigned short *bitmap, const ps_game *game,
 }
 
 static void draw_room(unsigned short *bitmap, const ps_game *game,
-                      const unsigned char *room)
+                      const unsigned short *room)
 {
     for (;;) {
         int command = *room++;
@@ -594,15 +613,24 @@ static void draw_object(ps_screen *screen, const ps_object *object)
     int left = fixed_x(object->x);
     int top = fixed_y(object->y);
 
+    if (object->type == PS_OBJECT_HALF) {
+        /* a piece of a broken cog, at one of its angles */
+        int piece = object->sprite % (2 * PS_PIECE_ANGLES);
+
+        art = &ps_pieces[piece];
+        left += ps_piece_origin[piece / PS_PIECE_ANGLES][0];
+        top += ps_piece_origin[piece / PS_PIECE_ANGLES][1];
+    }
     if (object->type == PS_OBJECT_SPIDER) {
         /*
          * Exactly on the thread of its column, as draw_chain draws it:
          * the rounding of pixels would put it a pixel beside it in
          * some columns.
          */
-        int column = (int)(object->x / PS_ONE) / 8 + 1;
+        /* its thread is 8 units right of its left edge, 8 wide */
+        int thread = (int)(object->x / PS_ONE) + PS_COLUMN;
 
-        left = (unit_x(column * 8) + unit_x((column + 1) * 8)) / 2 - 1
+        left = (unit_x(thread) + unit_x(thread + PS_COLUMN)) / 2 - 1
             - SPIDER_THREAD;
     }
     blit(screen->work, art, left, top, 0, art->height);
@@ -888,7 +916,7 @@ static ps_rect draw_flame(ps_screen *screen, int lamp, int shape)
  */
 static void note_scenery(ps_screen *screen, const ps_game *game)
 {
-    const unsigned char *room = game->room;
+    const unsigned short *room = game->room;
 
     screen->lamp_count = 0;
     screen->vent_count = 0;
@@ -909,7 +937,7 @@ static void note_scenery(ps_screen *screen, const ps_game *game)
                 && screen->lamp_count < PS_MAX_LAMPS) {
             ps_lamp *lamp = &screen->lamps[screen->lamp_count++];
 
-            lamp->left = (short)unit_x(room[1] * 8);
+            lamp->left = (short)unit_x(room[1]);
             lamp->top = (short)unit_y(room[2]);
         }
         if (command == C_DRAFT && screen->draft_count < PS_MAX_DRAFTS) {
@@ -920,7 +948,7 @@ static void note_scenery(ps_screen *screen, const ps_game *game)
         if (command == C_STEAM && room[2] < 239
                 && screen->vent_count < PS_MAX_VENTS) {
             const ps_art *art = &ps_pictures[PIC_VENT];
-            int left = unit_x(room[0] * 8);
+            int left = unit_x(room[0]);
             int top = unit_y(room[2] - 11 + picture_height[PIC_VENT])
                 - art->height;
 
@@ -1001,8 +1029,9 @@ static void draw_dust(ps_screen *screen, const ps_game *game, int draft)
 }
 
 /*
- * Twinkling. About every 15 seconds one large star of the night sky
- * grows for a moment and shrinks again. Like the flames, it is drawn
+ * Twinkling. Every 5 seconds, give or take 2, one large star of the
+ * night sky grows for a moment and shrinks again: one in each period,
+ * up to a second before or after its middle. Like the flames, it is drawn
  * into the background and follows the game's count of frames alone, so
  * that a picture drawn from scratch shows the same star.
  *
@@ -1010,7 +1039,9 @@ static void draw_dust(ps_screen *screen, const ps_game *game, int draft)
  * their middle must show the star and nothing else, so that a twinkle
  * never draws over a part of the room and the star can be put back.
  */
-#define TWINKLE_PERIOD 450      /* frames in which one star twinkles */
+#define TWINKLE_PERIOD 150      /* frames in which one star twinkles */
+#define TWINKLE_EARLIEST 45     /* frame of the period it may start at */
+#define TWINKLE_SPREAD 61       /* and how many frames later, at most */
 #define TWINKLE_FRAMES 2        /* frames that each of its 3 steps stays */
 #define STAR_ARM 2              /* pixels from the middle of a star */
 #define STAR_REACH 5            /* a twinkle stays within these */
@@ -1103,7 +1134,7 @@ static int twinkle_now(const ps_screen *screen, const ps_game *game,
     noise &= 0xFFFFFFFFUL;      /* the same wherever a long is longer */
     noise ^= noise >> 13;
     phase = (long)(game->frame_count % TWINKLE_PERIOD)
-        - (long)((noise >> 8) % (TWINKLE_PERIOD - 3 * TWINKLE_FRAMES));
+        - TWINKLE_EARLIEST - (long)((noise >> 8) % TWINKLE_SPREAD);
     if (phase < 0 || phase >= 3 * TWINKLE_FRAMES)
         return 0;
     *star = (int)((noise >> 3) % (unsigned long)screen->star_count);
@@ -1131,13 +1162,26 @@ static void update_twinkle(ps_screen *screen, const ps_game *game,
     int star = 0;
     int size = twinkle_now(screen, game, &star);
     ps_rect rect;
+    int tries;
 
     if (size == screen->twinkle_size
-            && (!size || star == screen->twinkle_star))
+            && (!size || star == screen->twinkle_asked))
         return;
     end_twinkle(screen, shown);
-    if (!size || !star_is_whole(screen->background, screen->stars[star][0],
-                                screen->stars[star][1]))
+    if (!size)
+        return;
+    screen->twinkle_asked = (short)star;
+    /*
+     * Something may have been drawn on the star since the list was
+     * made, such as the title's lines: then the next whole one.
+     */
+    for (tries = 0; tries < screen->star_count; tries++) {
+        if (star_is_whole(screen->background, screen->stars[star][0],
+                          screen->stars[star][1]))
+            break;
+        star = (star + 1) % screen->star_count;
+    }
+    if (tries == screen->star_count)
         return;
     rect = draw_star(screen, star, size);
     screen->twinkle_star = (short)star;
@@ -1149,6 +1193,71 @@ static void update_twinkle(ps_screen *screen, const ps_game *game,
 }
 
 /* everything that does not move, from scratch */
+/*
+ * Guides. They are part of the background, so sprites pass in front of
+ * them and nothing has to be drawn again while the game runs.
+ *
+ * Both rulers count the units of core/rooms.c and look alike: a tick
+ * at every 10th unit, a longer one with its number at every 50th. The
+ * one for x lies along the bottom, over the floor; the one for y along
+ * the right side, over half of the wall, so that its openings still
+ * show. In the corner between them: the level, counted from 1, and the
+ * room, as in the names of core/rooms.c.
+ */
+#define GUIDE_HEIGHT 12         /* of the ruler along the bottom */
+#define GUIDE_WIDTH 5           /* of the one along the right side */
+#define GUIDE_STEP 10           /* units from tick to tick */
+#define GUIDE_NUMBERED 50       /* units from number to number */
+#define GUIDE_LAST_X 390
+#define GUIDE_FIRST_Y 20
+#define GUIDE_LAST_Y 220
+
+static void draw_guides(ps_screen *screen)
+{
+    unsigned short *bitmap = screen->background;
+    int top = PS_SCREEN_HEIGHT - GUIDE_HEIGHT;
+    int left = PS_SCREEN_WIDTH - GUIDE_WIDTH;
+    char text[8];
+    int unit, x, y;
+
+    fill_black(bitmap, make_rect(0, top, PS_SCREEN_WIDTH, PS_SCREEN_HEIGHT));
+    fill_black(bitmap, make_rect(left, PS_HUD_HEIGHT, PS_SCREEN_WIDTH, top));
+    for (unit = 0; unit <= GUIDE_LAST_X; unit += GUIDE_STEP) {
+        x = unit_x(unit);
+        if (unit % GUIDE_NUMBERED) {
+            fill_white(bitmap, make_rect(x, top, x + 1, top + 3));
+            continue;
+        }
+        fill_white(bitmap, make_rect(x, top, x + 1, PS_SCREEN_HEIGHT));
+        digits(text, (unsigned)unit, unit < 10 ? 1 : unit < 100 ? 2 : 3);
+        draw_text(bitmap, x + 3, top + 4, text, SMALL);
+    }
+    for (unit = GUIDE_FIRST_Y; unit <= GUIDE_LAST_Y; unit += GUIDE_STEP) {
+        y = unit_y(unit);
+        if (unit % GUIDE_NUMBERED) {
+            fill_white(bitmap, make_rect(left, y, left + 3, y + 1));
+            continue;
+        }
+        fill_white(bitmap, make_rect(left, y, PS_SCREEN_WIDTH, y + 1));
+        digits(text, (unsigned)unit, unit < 100 ? 2 : 3);
+        draw_label(bitmap, left - 3 - text_width(text, SMALL), y - 3,
+                   text, SMALL);
+    }
+    /* the level and the room, as in "L4 R11" for obs11 */
+    text[0] = 'L';
+    text[1] = (char)('1' + screen->guide_level);
+    text[2] = ' ';
+    text[3] = 'R';
+    digits(text + 4, screen->guide_room, screen->guide_room < 10 ? 1 : 2);
+    draw_text(bitmap, PS_SCREEN_WIDTH - 2 - text_width(text, SMALL),
+              top + 4, text, SMALL);
+}
+
+void ps_show_guides(ps_screen *screen, int shown)
+{
+    screen->guides_wanted = shown != 0;
+}
+
 static void draw_background(ps_screen *screen, const ps_game *game)
 {
     ps_rect all = make_rect(0, 0, PS_SCREEN_WIDTH, PS_SCREEN_HEIGHT);
@@ -1169,9 +1278,15 @@ static void draw_background(ps_screen *screen, const ps_game *game)
     note_scenery(screen, game);
     for (index = 0; index < screen->lamp_count; index++)
         draw_flame(screen, index, flame_shape(game, index));
+    /* the level counts on at the bed, while its last room is shown */
+    if (screen->is_fresh || screen->room_serial != game->room_serial) {
+        screen->guide_level = game->level;
+        screen->guide_room = game->room_number;
+    }
+    screen->guides_drawn = screen->guides_wanted;
+    if (screen->guides_drawn && game->mode != PS_MODE_TITLE)
+        draw_guides(screen);
     screen->twinkle_size = 0;
-    find_stars(screen);
-    update_twinkle(screen, game, 0);
     copy(screen->work, screen->background, all);
     screen->room_serial = game->room_serial;
     screen->decal_count = game->decal_count;
@@ -1185,12 +1300,16 @@ void ps_render(ps_screen *screen, const ps_game *game)
     int index;
 
     screen->dirty_count = 0;
-    if (screen->is_fresh || screen->room_serial != game->room_serial) {
+    if (screen->is_fresh || screen->room_serial != game->room_serial
+            || screen->guides_drawn != screen->guides_wanted) {
         draw_background(screen, game);
         if (game->mode == PS_MODE_TITLE) {
             title_changed(screen, game);
             draw_title_choices(screen, game);
         }
+        /* after all that covers stars, the title's lines too */
+        find_stars(screen);
+        update_twinkle(screen, game, 1);
     } else {
         /* take the old sprites away */
         for (index = 0; index < screen->drawn_count; index++) {
