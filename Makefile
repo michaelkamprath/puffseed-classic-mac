@@ -99,8 +99,10 @@ rates: $(NATIVE)
 shots: $(NATIVE)
 	python3 tests/shots.py $(BUILD)/shots
 
-# The three pictures of README.md, in docs; take them again when the
-# title or the look of the game changes.
+# The three pictures of README.md and the picture for GitHub's social
+# preview, in docs; take them again when the title or the look of the
+# game changes. The social preview is uploaded by hand, in the
+# repository's settings.
 screenshots: $(NATIVE)
 	python3 tests/shots.py --readme
 

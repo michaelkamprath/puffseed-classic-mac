@@ -5,10 +5,10 @@ Puffseed for the classic Macintosh is a C game for compact black and white Macs,
 ## Ground rules
 
 - Puffseed is an original game inspired by Glider, and the Mac is Glider's home. Do not copy Glider's code, art, rooms, sounds or text into it.
-- The original game is at `/Users/michael/Development/BreadboardComputer/minimal-computers/puffseed`. Do not change that repository, and do not build in it: copy it first. The one exception is its backports documents (`docs/backports.md`, which is done, and `docs/backports-2.md`, the one in use until the owner says to start another): when something made here is worth having on the Minimal 64x4 too, such as a room made harder, add a task to it, written as a prompt with its data for an agent that only knows that repository. Do not stage or commit there.
-- Never commit or push. Stage the changes, say what is ready, and suggest a commit message that starts with a short imperative line.
+- The original game is at <https://github.com/michaelkamprath/puffseed>. Do not change that repository, and do not build in it: copy it first.
+- Never commit or push. Stage the changes, say what is ready, and suggest a commit message that starts with a short imperative line. The human developer will review code before commits.
 - Never use git worktrees.
-- Say what was only tested in an emulator. It cannot replace the real Classic II, and only a person can judge feel and sound.
+- Say what was only tested in an emulator. It cannot replace the real hardware, and only a person can judge feel and sound.
 - Report faithfully: if something fails or was skipped, say so.
 
 ## Target
@@ -85,7 +85,7 @@ Puffseed for the classic Macintosh is a C game for compact black and white Macs,
 ## Releases
 
 - Publishing a GitHub release starts `.github/workflows/release-disk-images.yml`. It runs `make test`, builds the disk images in Retro68's Docker image `ghcr.io/autc04/retro68` and adds them to the release.
-- The tag of the release has to match the version on the title screen (`v0.2.0` for `V0.2.0` in `core/render.h`), or the workflow stops. Change the version there and in `mac/puffseed.r` before a release; the check `version` compares them. Then run `make screenshots`: the picture of the title in `README.md` shows the version, and the check `title_picture` fails while `docs/title.png` is not the title as it is. The other two pictures in `docs` are not checked; take them again when the look of the game changes.
+- The tag of the release has to match the version on the title screen (`v0.2.0` for `V0.2.0` in `core/render.h`), or the workflow stops. Change the version there and in `mac/puffseed.r` before a release; the check `version` compares them. Then run `make screenshots`: the picture of the title in `README.md` shows the version, and the check `title_picture` fails while `docs/title.png` is not the title as it is. The other two pictures in `docs` are not checked; take them again when the look of the game changes. `make screenshots` also writes `docs/social-preview.png`, 1280 x 640, the picture GitHub shows where the repository is shared; GitHub does not read it from the repository, the owner uploads it in the repository's settings (Social preview).
 - The workflow uses the latest Retro68 image, not a fixed one. If a release build fails in the compiler and not in this code, look there first.
 - `make test` has to run on Linux as well as on macOS for that: keep `tests/build_native.sh` free of flags that only one of them knows.
 

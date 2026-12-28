@@ -2,7 +2,7 @@
 
 Puffseed is a game for black and white compact Macs: steer a dandelion seed through a ruined clockwork greenhouse, ride the steam, gather sun motes, and plant the seed in the bed to open the next level. It is built with the [Retro68](https://github.com/autc04/Retro68) cross compiler.
 
-The target is a Macintosh Classic II (68030, 16 MHz, 512x342) under System 6 and System 7. The code is plain 68000 without a floating point unit, so it also runs on a Plus, SE or Classic; so far that was only tried on an emulated Plus.
+The original target platform is a Macintosh Classic II (68030, 16 MHz, 512x342) under System 6 and System 7. The code is plain 68000 without a floating point unit, so it should also run on a Plus, SE or Classic; so far that was only tried on an emulated Plus.
 
 <img src="docs/title.png" width="512" alt="The title screen, with the controls, the difficulty and the version">
 
@@ -24,17 +24,11 @@ To get it onto a Mac:
 - **BlueSCSI and other ways:** copy the `.bin` file over and decode it on the Mac with a MacBinary tool such as StuffIt Expander.
 - **In a web browser:** load a disk image at https://macemu.com/load-mac-file/. That machine is a colour Macintosh II with System 7.5.3, so it shows that the application starts, not how it looks or how fast it is on a compact Mac. This was not tried yet.
 
-The application wants 640K of memory. It starts with 320K, but then some or all sounds are missing.
-
-If the Mac has seen an older version of the game, it may go on showing that version's icon: the Finder remembers the first icon it sees for an application. Restart the Mac. If a copy is on a hard disk, replace it too and rebuild the desktop (hold Command and Option while the Finder starts).
-
 To build the game yourself instead, see [Build](#build).
 
 ## Status
 
-**Version 0.2.0.** Five levels, the last one a boss fight, three difficulties, scoring with a best score for each difficulty, a secret level select, speech and sound effects. More levels, boss fights and mechanics are planned.
-
-The game has been played on a real Macintosh Classic II under System 7.5.3, from a floppy disk image, where it keeps its 30 frames a second. System 6 and the Macintosh Plus were only tried in an emulator. The balance between the speech and the sound effects is still to be judged.
+**Version 0.2.0.** Five levels, the last one a boss fight, three difficulties, scoring with a best score for each difficulty, speech and sound effects. More levels, boss fights and mechanics are planned.
 
 ## Controls
 
@@ -102,8 +96,6 @@ It needs `brew install mame` and files that are not part of this repository, in 
 `tools/emu_test.py` runs one setup with keys and pictures of your choice, and with `--sound` it records what the Mac plays as a WAV file. `make shots` writes pictures of every room as the renderer draws them.
 
 Sound in the emulator: the speech and the effects play under System 6.0.8L on the Classic II and under System 6.0.8 on the Plus. Under System 7 they could not be tested: the System 7.1 disk used here is a minimal installation for another model and cannot open a channel for sampled sound at all (error -204).
-
-An emulator cannot replace the real machine: it tells nothing certain about speed, sound or the feel of the keys. MAME's Classic II was two to three times too fast at QuickDraw copies.
 
 ## Layout
 
