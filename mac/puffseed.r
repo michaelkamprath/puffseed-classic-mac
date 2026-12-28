@@ -54,8 +54,9 @@ resource 'MENU' (129) {
     }
 };
 
+/* Wide enough for the address in its last line to stay whole. */
 resource 'ALRT' (128) {
-    { 60, 66, 260, 446 },
+    { 60, 21, 260, 491 },
     128,
     {
         OK, visible, silent;
@@ -69,17 +70,16 @@ resource 'ALRT' (128) {
 /* A static text holds at most 255 characters. */
 resource 'DITL' (128) {
     {
-        { 166, 290, 186, 360 },
+        { 166, 380, 186, 450 },
         Button { enabled, "OK" };
 
-        { 12, 20, 156, 360 },
+        { 12, 20, 156, 450 },
         StaticText { disabled,
-            "Puffseed 0.2.0 for the Macintosh\r"
+            "Puffseed v0.2.0 for the Macintosh\r"
             "Copyright 2026 Michael Kamprath\r\r"
             "Ride the steam, gather the motes of light, and plant "
             "the seed in the bed.\r\r"
-            "An original game, first written for the Minimal 64x4. "
-            "Inspired by John Calhoun's Glider."
+            "More information: https://github.com/michaelkamprath/puffseed-classic-mac"
         }
     }
 };

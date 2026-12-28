@@ -1216,6 +1216,22 @@ static const unsigned short wrong_room[] = {
     return not faults, faults
 
 
+def check_title_picture():
+    """docs/title.png must show the title as it is, with its version."""
+    import tempfile
+
+    kept = os.path.join(core.ROOT, "docs", "title.png")
+    if not os.path.exists(kept):
+        return False, "docs/title.png is missing: make screenshots"
+    with tempfile.TemporaryDirectory() as folder:
+        fresh = os.path.join(folder, "title.png")
+        core.title_screen().save(fresh, scale=2)
+        same = core.picture_data(fresh) == core.picture_data(kept)
+    return same, "" if same else (
+        "the title has changed since README.md's picture of it was "
+        "taken: make screenshots")
+
+
 def check_version():
     """The title, the version resource and the About box must agree."""
     with open(os.path.join(core.ROOT, "core", "render.h")) as file:
@@ -1224,7 +1240,7 @@ def check_version():
         resources = file.read()
     short = re.search(r"verUS,\s+\"([\d.]+)\"", resources)[1]
     long = re.search(r'"([\d.]+), Copyright', resources)[1]
-    about = re.search(r'"Puffseed ([\d.]+) for', resources)[1]
+    about = re.search(r'"Puffseed v([\d.]+) for', resources)[1]
     major, minor, patch = (int(part) for part in title.split("."))
     numbers = re.search(
         r"'vers' \(1\) \{\s+0x(\w\w), 0x(\w)(\w),", resources)
@@ -1303,6 +1319,7 @@ CHECKS["pause_hint"] = check_pause_hint
 CHECKS["lanterns"] = check_lanterns
 CHECKS["screen_saver"] = check_screen_saver
 CHECKS["version"] = check_version
+CHECKS["title_picture"] = check_title_picture
 CHECKS["clean_game"] = check_clean_game
 CHECKS["hud"] = check_hud
 CHECKS["dirty"] = check_dirty

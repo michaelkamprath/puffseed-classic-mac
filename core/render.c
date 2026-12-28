@@ -552,9 +552,10 @@ static void draw_title(unsigned short *bitmap)
 
     /* the top 20 rows stay empty: the menu bar may cover them */
     draw_label(bitmap, 8, 30, "BY MICHAEL KAMPRATH 2026", SMALL);
+    /* the version, in the lower right corner, on the ground */
     draw_label(bitmap,
                PS_SCREEN_WIDTH - 8 - text_width(PS_VERSION_TEXT, SMALL),
-               30, PS_VERSION_TEXT, SMALL);
+               PS_SCREEN_HEIGHT - 12, PS_VERSION_TEXT, SMALL);
     for (index = 0; index < sizeof lines / sizeof lines[0]; index++) {
         int x = lines[index].x
             ? lines[index].x : centred(lines[index].text, LARGE);

@@ -144,6 +144,31 @@ class Screen:
             file.write(chunk(b"IEND", b""))
 
 
+def picture_data(path):
+    """Return the pixels of a PNG file as save writes them."""
+    import struct
+    import zlib
+
+    with open(path, "rb") as file:
+        data = file.read()
+    position, packed = 8, b""
+    while position < len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        if kind == b"IDAT":
+            packed += data[position + 8:position + 8 + length]
+        position += 12 + length
+    return zlib.decompress(packed)
+
+
+def title_screen():
+    """Return the picture of the title as README.md shows it."""
+    game, screen = Game(), Screen()
+    for _ in range(40):
+        game.frame()
+        screen.render(game)
+    return screen
+
+
 class Game:
     """One game, at the title screen when it is made."""
 

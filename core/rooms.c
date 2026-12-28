@@ -548,7 +548,8 @@ static const unsigned short tower8[] = {
 static const unsigned short tower4[] = {
     C_BACK, TILE_CLOCK,  C_EDGES, 2+8,  /* the escapement */
     C_STEAM, 184, 60, 239,  C_COG, 64, 26,  C_COG, 64, 152,
-    C_DRAFT, 8, 256, 64, 120, 50,  C_COG, 288, 170,  C_MOTE, 4, 28, 100,  C_END,
+    /* the draft is as tall as the door on the right */
+    C_DRAFT, 8, 256, 64, 120, 116,  C_COG, 288, 170,  C_MOTE, 4, 28, 100,  C_END,
 };
 
 static const unsigned short tower5[] = {

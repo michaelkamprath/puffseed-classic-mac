@@ -10,6 +10,7 @@
 #   make emu-test the checks of the application in MAME's Macintosh
 #                 Classic II (System 6 and 7) and Macintosh Plus
 #   make shots    pictures of every room, in build/shots
+#   make screenshots  the three pictures of README.md again, in docs
 #   make clean    delete everything that was built
 #
 # RETRO68 is the "toolchain" folder that Retro68's build-toolchain.bash
@@ -32,7 +33,7 @@ VOLUME_NAME := Puffseed
 MAC_SOURCES := CMakeLists.txt \
 	$(wildcard mac/*.c mac/*.h mac/*.r core/*.c core/*.h)
 
-.PHONY: all app disks art test rates shots emu-test clean
+.PHONY: all app disks art test rates shots screenshots emu-test clean
 
 all: app
 
@@ -81,7 +82,7 @@ $(NATIVE): $(wildcard core/*.c core/*.h tests/api.c tests/api.h) \
 # to the game gives each seed another game, so a lost one is no proof of
 # a bug: compare the win rates of "make rates" before and after, and
 # change GAMES only if they have not dropped.
-GAMES := 0-2 0-7 1-4 1-8 2-1-1 2-1-2 2-1-3 2-3-4 2-1-5
+GAMES := 0-5 0-10 1-11 1-22 2-1-1 2-1-2 2-1-3 2-3-4 2-1-5
 
 test: $(NATIVE)
 	python3 tests/checks.py
@@ -97,6 +98,11 @@ rates: $(NATIVE)
 
 shots: $(NATIVE)
 	python3 tests/shots.py $(BUILD)/shots
+
+# The three pictures of README.md, in docs; take them again when the
+# title or the look of the game changes.
+screenshots: $(NATIVE)
+	python3 tests/shots.py --readme
 
 # Needs MAME, ROM sets and system disks; see README.md.
 emu-test: $(APPLICATION) $(DISK_1440K) $(NATIVE)

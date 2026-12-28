@@ -815,6 +815,11 @@ int main(void)
     play_sound(PS_SOUND_TITLE);
     ps_render(screen, game);
     draw_window();
+#ifdef PS_ABOUT_AT_START
+    /* for a picture of the About box from the emulator, which cannot
+       choose from a menu: cmake -DCMAKE_C_FLAGS=-DPS_ABOUT_AT_START */
+    about();
+#endif
     ValidRect(&game_window->portRect);
 
     next_frame_tick = TickCount();
