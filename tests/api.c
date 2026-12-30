@@ -86,6 +86,12 @@ long ps_test_get(const ps_game *game, int field, int index)
     case F_BLOOM_STAGE: return game->bloom_stage;
     case F_BLOOM_ROWS: return game->bloom_rows;
     case F_HIDE_OBJECTS: return game->hide_objects;
+    case F_PLANT_STAGE: return game->plant_stage;
+    case F_SPARK_SHAPE: return game->spark_shape;
+    case F_SPARK_RADIUS: return game->spark_radius >> 8;
+    case F_SPARK_ANGLE: return game->spark_angle;
+    case F_SPARK_PLACES: return (long)game->spark_places;
+    case F_PLAYER_SOIL: return game->player_soil;
     case F_SOUND_COUNT: return game->sound_count;
     case F_SOUND: return game->sounds[index % PS_MAX_SOUNDS];
     default: return -1;
@@ -102,6 +108,9 @@ void ps_test_set(ps_game *game, int field, int index, long value)
     case F_LIVES: game->lives = (unsigned char)value; break;
     case F_PUFFS: game->puffs = (unsigned char)value; break;
     case F_MOTE_COUNT: game->mote_count = (unsigned char)value; break;
+    case F_MOTE_FLAG:
+        game->motes[index % PS_MOTE_FLAGS] = (unsigned char)value;
+        break;
     case F_SCORE: game->score = (unsigned short)value; break;
     case F_OBJECT_X: object->x = value * PS_ONE; break;
     case F_OBJECT_Y: object->y = value * PS_ONE; break;

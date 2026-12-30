@@ -7,10 +7,10 @@
 
 /* The version: keep it the same as PS_VERSION_TEXT in core/render.h. */
 resource 'vers' (1) {
-    0x00, 0x20, development, 0x00,
+    0x00, 0x21, development, 0x00,
     verUS,
-    "0.2.0",
-    "0.2.0, Copyright 2026 Michael Kamprath"
+    "0.2.1",
+    "0.2.1, Copyright 2026 Michael Kamprath"
 };
 
 resource 'SIZE' (-1) {
@@ -75,7 +75,7 @@ resource 'DITL' (128) {
 
         { 12, 20, 156, 450 },
         StaticText { disabled,
-            "Puffseed v0.2.0 for the Macintosh\r"
+            "Puffseed v0.2.1 for the Macintosh\r"
             "Copyright 2026 Michael Kamprath\r\r"
             "Ride the steam, gather the motes of light, and plant "
             "the seed in the bed.\r\r"

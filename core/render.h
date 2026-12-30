@@ -15,7 +15,7 @@
 
 #include "puffseed.h"
 
-#define PS_VERSION_TEXT "V0.2.0"
+#define PS_VERSION_TEXT "V0.2.1"
 
 #define PS_SCREEN_WIDTH 512
 #define PS_SCREEN_HEIGHT 342
@@ -45,6 +45,7 @@ extern const ps_art ps_sprites[];       /* by SPRITE_... */
 extern const ps_art ps_pictures[];      /* by PIC_... */
 extern const ps_art ps_flames[];        /* PS_FLAME_SHAPES of them */
 extern const ps_art ps_spikes[];        /* standing, then hanging */
+extern const ps_art ps_sparks[];        /* PS_SPARK_SHAPES of them */
 extern const ps_art ps_pieces[];        /* a broken cog's lower pieces:
                                            left then right, by angle */
 extern const short ps_piece_origin[2][2];   /* of their frames, in pixels

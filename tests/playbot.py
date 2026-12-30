@@ -604,7 +604,8 @@ class Bot:
         keys = 0
         while True:
             game.frame(keys)
-            if game.mode in (core.MODE_BLOOM, core.MODE_WAIT):
+            if game.mode in (core.MODE_PLANT, core.MODE_BLOOM,
+                             core.MODE_WAIT):
                 if game.lives == 0:
                     return False
                 if self.single or game.level == LEVELS:

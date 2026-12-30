@@ -56,6 +56,22 @@
 #define PIECE_TURN_FRAMES 3     /* frames for each angle more as it falls */
 #define PIECE_LANDS 184         /* the row where it comes to lie */
 #define HOLD_TIME FRAMES(45)    /* before a message can be dismissed */
+/*
+ * The planting follows the original's steps: 74 in which the ring grows
+ * and turns, each "|37 - steps left| / 8 + 1" units of time long, so
+ * slow, fast and slow again, then 10 of 5 units in which it closes.
+ * PLANT_PACE is how much of that time passes in a frame, 256 to a
+ * unit: it sets the speed of the whole sequence, 264 units in all.
+ */
+#define PLANT_PACE 512L
+#define PLANT_GLIDE UNITS(1)    /* the seed's speed to the bed's middle */
+#define PLANT_SEED_LEFT 20      /* the seed's place from the bed's left */
+#define SPARK_TURN_STEPS 74
+#define SPARK_CLOSE_STEPS 10
+#define SPARK_CLOSE_UNITS 5
+#define SPARK_GROW 3            /* units of radius that a step adds */
+#define SPARK_FADE_FRAMES 5     /* frames that the sparks fade in */
+#define CHIME_FRAMES 9          /* the length of the mote's chime */
 #define BLOOM_RISE_TIME 22      /* the bud rises 49 rows */
 #define BLOOM_OPEN_TIME 4
 #define MESSAGE_TIME 75         /* "the bed needs more light" */
@@ -953,6 +969,8 @@ static void show_title(ps_game *game)
     game->select_prompt = 0;
     game->hide_objects = 0;
     game->bloom_stage = PS_BLOOM_NONE;
+    game->plant_stage = PS_PLANT_NONE;
+    game->player_soil = 0;
     game->mote_count = 0;
     game->dead = 0;
     game->level = 0;
@@ -1009,6 +1027,8 @@ static void start_level(ps_game *game)
     game->select_prompt = 0;
     game->hide_objects = 0;
     game->bloom_stage = PS_BLOOM_NONE;
+    game->plant_stage = PS_PLANT_NONE;
+    game->player_soil = 0;
     game->mote_count = 0;
     game->dead = 0;
     game->won = 0;
@@ -1152,21 +1172,167 @@ static void level_won(ps_game *game)
         /* a seed back, but only for a level with all its motes found */
         if (game->lives < 4 && game->mote_count >= game->motes_in_level)
             game->lives++;
-        play_sound(game, PS_SOUND_ROOTED);
+        game->plant_phrase = PS_SOUND_ROOTED;
     } else {
         add_score(game, 1000);
         for (index = 0; index < game->lives; index++)
             add_score(game, 250);
         note_best_score(game);
-        play_sound(game, PS_SOUND_WON);
+        game->plant_phrase = PS_SOUND_WON;
     }
-    game->mode = PS_MODE_BLOOM;
-    game->mode_timer = 0;
+    /* a spark for each mote found; a boss level has none to find */
+    game->spark_places = 0;
+    for (index = 0; index < PS_SPARK_PLACES; index++)
+        if (ps_levels[game->level - 1].is_boss || game->motes[index])
+            game->spark_places |= 1UL << index;
+    game->mode = PS_MODE_PLANT;
+    game->plant_stage = PS_PLANT_GLIDE;
     game->message = PS_MESSAGE_NONE;
     game->hide_objects = 1;     /* the creatures leave */
+    game->player_visible = 1;
+    /* The seed's foot is in the soil from the moment it lands. Were it
+       hidden only when the seed starts to sink, it would vanish at a
+       stroke then. */
+    game->player_soil = PS_SPARK_GROUND;
+    game->player_vx = 0;
+    game->player_vy = 0;
+}
+
+/* how long a step of the ring is, in units of time */
+static int plant_step_units(int stage, int steps_left)
+{
+    int from_middle = steps_left - SPARK_TURN_STEPS / 2;
+
+    if (stage == PS_PLANT_CLOSE)
+        return SPARK_CLOSE_UNITS;
+    if (from_middle < 0)
+        from_middle = -from_middle;
+    return from_middle / 8 + 1;
+}
+
+/* the frames until the sparks have closed and faded */
+static int plant_frames_left(const ps_game *game)
+{
+    long units = 0;
+    int steps;
+
+    for (steps = game->plant_steps; steps > 0; steps--)
+        units += plant_step_units(game->plant_stage, steps);
+    if (game->plant_stage == PS_PLANT_TURN)
+        units += SPARK_CLOSE_STEPS * SPARK_CLOSE_UNITS;
+    return (int)((units * 256 - game->plant_clock) / PLANT_PACE)
+        + SPARK_FADE_FRAMES;
+}
+
+static void start_bloom(ps_game *game)
+{
+    game->plant_stage = PS_PLANT_NONE;
     game->player_visible = 0;
+    game->player_soil = 0;
+    /* said after the last chime, without cutting it short */
+    play_sound(game, game->plant_phrase | PS_SOUND_AFTER);
+    game->mode = PS_MODE_BLOOM;
+    game->mode_timer = 0;
     game->bloom_stage = PS_BLOOM_BUD;
     game->bloom_rows = 2;
+}
+
+/*
+ * The seed is planted. It glides to the middle of the bed; a ring of
+ * sparks, one for each mote, spirals out of it and turns; the ring
+ * draws together while the seed sinks into the soil; the sparks fade.
+ * The mote's chime sounds, one after the other, while the ring is out.
+ */
+static void plant_frame(ps_game *game)
+{
+    long target = (long)(game->bed_column * 8 + PLANT_SEED_LEFT) << 8;
+    long progress;
+    int total, units;
+
+    switch (game->plant_stage) {
+    case PS_PLANT_GLIDE:
+        if (game->player_x < target - PLANT_GLIDE) {
+            game->player_x += PLANT_GLIDE;
+            return;
+        }
+        if (game->player_x > target + PLANT_GLIDE) {
+            game->player_x -= PLANT_GLIDE;
+            return;
+        }
+        game->player_x = target;
+        game->plant_y = game->player_y;
+        game->plant_stage = PS_PLANT_TURN;
+        game->plant_steps = SPARK_TURN_STEPS;
+        game->plant_clock = 0;
+        game->spark_radius = 0;
+        game->spark_angle = 0;
+        game->spark_shape = 2;
+        game->chime_wait = 0;
+        return;
+    case PS_PLANT_TURN:
+    case PS_PLANT_CLOSE:
+        /* a chime only if the sparks last for as long as it sounds */
+        if (--game->chime_wait <= 0
+                && plant_frames_left(game) >= CHIME_FRAMES) {
+            play_sound(game, PS_SOUND_MOTE | PS_SOUND_AFTER);
+            game->chime_wait = CHIME_FRAMES;
+        }
+        game->plant_clock += PLANT_PACE;
+        for (;;) {
+            units = plant_step_units(game->plant_stage, game->plant_steps);
+            if (game->plant_clock < units * 256L)
+                break;
+            game->plant_clock -= units * 256L;
+            if (--game->plant_steps > 0)
+                continue;
+            if (game->plant_stage == PS_PLANT_TURN) {
+                game->plant_stage = PS_PLANT_CLOSE;
+                game->plant_steps = SPARK_CLOSE_STEPS;
+                continue;
+            }
+            /* the sparks have met and the seed is in the soil */
+            game->spark_radius = 0;
+            game->player_visible = 0;
+            game->plant_stage = PS_PLANT_FADE;
+            game->plant_timer = 0;
+            game->spark_shape = PS_SPARK_SHAPES - 1;
+            return;
+        }
+        /* steps done in this stage, 256 to a step */
+        total = game->plant_stage == PS_PLANT_TURN
+            ? SPARK_TURN_STEPS : SPARK_CLOSE_STEPS;
+        progress = (total - game->plant_steps) * 256L
+            + game->plant_clock / units;
+        if (game->plant_stage == PS_PLANT_TURN) {
+            game->spark_angle =
+                (unsigned short)(progress % PS_SPARK_TURN);
+            game->spark_radius = progress * SPARK_GROW;
+            if (game->spark_radius > PS_SPARK_RING * 256L)
+                game->spark_radius = PS_SPARK_RING * 256L;
+        } else {
+            game->spark_angle = (unsigned short)(
+                (SPARK_TURN_STEPS * 256L + progress) % PS_SPARK_TURN);
+            game->spark_radius =
+                PS_SPARK_RING * 256L - progress * SPARK_GROW;
+            /* the seed sinks so that the soil has just covered it
+               when the sparks meet, at the same spot */
+            game->player_y = game->plant_y
+                + ((long)PS_SPARK_GROUND * 256 - game->plant_y) * progress
+                / (SPARK_CLOSE_STEPS * 256L);
+        }
+        /* the sparks grow as the ring opens and shrink as it draws
+           together: a size for each third of its radius */
+        game->spark_shape = (unsigned char)(
+            2 - game->spark_radius / (PS_SPARK_RING * 256L / 3 + 1));
+        return;
+    case PS_PLANT_FADE:
+        if (++game->plant_timer > SPARK_FADE_FRAMES)
+            start_bloom(game);
+        return;
+    default:
+        start_bloom(game);
+        return;
+    }
 }
 
 /* A plant rises from the bed, then its flower opens. */
@@ -1285,6 +1451,9 @@ void ps_frame(ps_game *game, unsigned keys_held, int digit)
         break;
     case PS_MODE_PAUSED:
         paused_frame(game);
+        break;
+    case PS_MODE_PLANT:
+        plant_frame(game);
         break;
     case PS_MODE_BLOOM:
         bloom_frame(game);

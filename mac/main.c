@@ -450,9 +450,13 @@ static void stop_sound(void)
  * Starts a sound without waiting for it. Phrases and tunes cut short
  * what is playing. A mote may replace a puff, but neither of them ever
  * replaces a phrase or a tune, and a puff waits for everything.
+ * A sound that the game marks with PS_SOUND_AFTER cuts nothing short:
+ * the channel plays it when what it has is over, so the chimes of the
+ * planting follow each other and the phrase follows the last of them.
  */
-static void play_sound(int sound)
+static void play_sound(int marked_sound)
 {
+    int sound = marked_sound & ~PS_SOUND_AFTER;
     long now = TickCount();
     SndCommand command;
 
@@ -460,6 +464,16 @@ static void play_sound(int sound)
         return;
     if (sound_playing != PS_SOUND_NONE && now >= sound_end_tick)
         sound_playing = PS_SOUND_NONE;
+    if ((marked_sound & PS_SOUND_AFTER) && sound_playing != PS_SOUND_NONE) {
+        command.cmd = bufferCmd;
+        command.param1 = 0;
+        command.param2 = (long)(*sounds[sound] + SOUND_HEADER_OFFSET);
+        if (SndDoCommand(sound_channel, &command, true) != noErr)
+            return;
+        sound_playing = sound;
+        sound_end_tick += sound_ticks[sound];
+        return;
+    }
     if (sound == PS_SOUND_PUFF && sound_playing != PS_SOUND_NONE)
         return;
     if (sound == PS_SOUND_MOTE && sound_playing != PS_SOUND_NONE
@@ -759,6 +773,34 @@ static void run_frames(short frames)
     short frame, index;
 
     for (frame = 0; frame < frames; frame++) {
+#ifdef PS_PLANT_AT_START
+        /*
+         * For the emulator, which cannot play to a bed: the first level
+         * starts by itself, the seed is kept safe until its phrase is
+         * over, then it is put on the bed with 12 of the 18 motes.
+         * cmake -DCMAKE_C_FLAGS=-DPS_PLANT_AT_START
+         */
+        {
+            static short plant_frames = 0;
+            short mote;
+
+            if (plant_frames < 32000)
+                plant_frames++;
+            if (plant_frames == 60)
+                ps_start_level_at(game, 0);
+            if (plant_frames > 60 && game->mode == PS_MODE_PLAY) {
+                game->grace = 40;
+                game->settle = 0;
+                if (plant_frames == 300) {
+                    for (mote = 0; mote < 12; mote++)
+                        game->motes[mote * 3 / 2] = 1;
+                    game->mote_count = 12;
+                }
+                if (plant_frames >= 300)
+                    ps_place(game, 3, 328, 186);
+            }
+        }
+#endif
         ps_frame(game, keys, digit_typed);
         digit_typed = 0;
         for (index = 0; index < game->sound_count; index++)

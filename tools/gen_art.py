@@ -684,6 +684,28 @@ for number in range(len(FLAME_SHAPES)):
         for x in range(FLAME_WIDTH):
             canvas.put(x, y, (x + FLAME_LEFT, y + FLAME_TOP) in whole.ink)
     emit(f"flame{number}", canvas, "none")
+# The sparks of the planting, one for each mote: diamonds of 7, 5 and 3
+# pixels, which they shrink through as their ring closes, and the one
+# pixel in which they fade. Each is in the middle of 9 by 9 pixels,
+# with room for its dark outline.
+SPARK_SHAPES = (
+    ("...#...", "..###..", ".#####.", "#######", ".#####.", "..###..",
+     "...#..."),
+    (".......", "...#...", "..###..", ".#####.", "..###..", "...#...",
+     "......."),
+    (".......", ".......", "...#...", "..###..", "...#...", ".......",
+     "......."),
+    (".......", ".......", ".......", "...#...", ".......", ".......",
+     "......."),
+)
+for number, rows in enumerate(SPARK_SHAPES):
+    canvas = Canvas(0, 0)
+    canvas.width = canvas.height = 9
+    for y, row in enumerate(rows):
+        for x, mark in enumerate(row):
+            if mark == "#":
+                canvas.put(x + 1, y + 1)
+    emit(f"spark{number}", canvas)
 # telescope on a tripod
 canvas = Canvas(40, 32)
 for i in range(-12, 13):
@@ -1035,6 +1057,7 @@ PICTURES = [
 ]
 FLAMES = [f"flame{number}" for number in range(len(FLAME_SHAPES))]
 SPIKES = [f"spike{number}" for number in range(2 * len(SPIKE_TALL))]
+SPARKS = [f"spark{number}" for number in range(len(SPARK_SHAPES))]
 PIECES = [f"piece{number}" for number in range(2 * COG_ANGLES)]
 TILES = ["pane", "brick", "sky", "pipe", "clock", "chart"]
 
@@ -1067,6 +1090,7 @@ def write_source():
     sizes = {name: (width, height) for name, width, height, _ in art}
     for table, names in (("ps_sprites", SPRITES), ("ps_pictures", PICTURES),
                          ("ps_flames", FLAMES), ("ps_spikes", SPIKES),
+                         ("ps_sparks", SPARKS),
                          ("ps_pieces", PIECES)):
         out.append(f"const ps_art {table}[] = {{")
         for name in names:

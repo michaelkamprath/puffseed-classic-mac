@@ -596,14 +596,88 @@ static void add_drawn(ps_screen *screen, ps_rect rect)
     add_dirty(screen, rect);
 }
 
-static void draw_sprite(ps_screen *screen, int sprite, long x, long y)
+/* draws a sprite down to the row "end" of the screen, not including it */
+static void draw_sprite(ps_screen *screen, int sprite, long x, long y,
+                        int end)
 {
     const ps_art *art = &ps_sprites[sprite];
     int left = fixed_x(x);
     int top = fixed_y(y);
+    int rows = art->height;
 
-    blit(screen->work, art, left, top, 0, art->height);
-    add_drawn(screen, art_rect(art, left, top, art->height));
+    if (top + rows > end)
+        rows = end - top;
+    if (rows <= 0)
+        return;
+    blit(screen->work, art, left, top, 0, rows);
+    add_drawn(screen, art_rect(art, left, top, rows));
+}
+
+/* 256 times the sine of the first quarter of a turn, in 64 parts */
+static const unsigned short quarter_sine[65] = {
+    0, 6, 13, 19, 25, 31, 38, 44, 50, 56, 62, 68, 74, 80, 86, 92,
+    98, 104, 109, 115, 121, 126, 132, 137, 142, 147, 152, 157, 162, 167,
+    172, 177, 181, 185, 190, 194, 198, 202, 206, 209, 213, 216, 220, 223,
+    226, 229, 231, 234, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252,
+    253, 254, 255, 255, 256, 256, 256
+};
+
+/* 256 times the sine of an angle that counts PS_SPARK_TURN to a turn */
+static int ring_sine(long angle)
+{
+    int quarter = PS_SPARK_TURN / 4;
+    int part, value;
+
+    angle %= PS_SPARK_TURN;
+    part = (int)(angle % quarter) * 64 / quarter;
+    switch (angle / quarter) {
+    case 0: value = quarter_sine[part]; break;
+    case 1: value = quarter_sine[64 - part]; break;
+    case 2: value = -(int)quarter_sine[part]; break;
+    default: value = -(int)quarter_sine[64 - part]; break;
+    }
+    return value;
+}
+
+/*
+ * The sparks of the planting: a ring around the middle of the bed, a
+ * spark at the place of each mote that was found. It is a circle on
+ * the screen, where a unit is wider than high: 4 pixels to 3 units.
+ * It closes on the spot in the soil from which the plant then rises.
+ */
+static void draw_sparks(ps_screen *screen, const ps_game *game)
+{
+    const ps_art *art;
+    int middle_x, middle_y, place;
+    long radius;
+
+    if (game->plant_stage < PS_PLANT_TURN
+            || game->spark_shape >= PS_SPARK_SHAPES)
+        return;
+    art = &ps_sparks[game->spark_shape];
+    middle_x = unit_x(game->bed_column * 8 + 32) - art->height / 2;
+    middle_y = unit_y(PS_SPARK_Y);
+    if (game->plant_stage >= PS_PLANT_CLOSE)
+        /* as it closes, it sinks to where the plant will come out */
+        middle_y += (int)((unit_y(PS_SPARK_GROUND) - middle_y)
+                          * (PS_SPARK_RING * 256L - game->spark_radius)
+                          / (PS_SPARK_RING * 256L));
+    middle_y -= art->height / 2;
+    radius = game->spark_radius * 4 / 3;
+    for (place = 0; place < PS_SPARK_PLACES; place++) {
+        long angle = game->spark_angle
+            + (long)place * PS_SPARK_TURN / PS_SPARK_PLACES;
+        int x, y;
+
+        if (!(game->spark_places >> place & 1))
+            continue;
+        /* place 0 starts at the top, and the ring turns clockwise */
+        x = middle_x + (int)((radius * ring_sine(angle) + 32768L) >> 16);
+        y = middle_y - (int)((radius * ring_sine(angle + PS_SPARK_TURN / 4)
+                              + 32768L) >> 16);
+        blit(screen->work, art, x, y, 0, art->height);
+        add_drawn(screen, art_rect(art, x, y, art->height));
+    }
 }
 
 #define SPIDER_THREAD 14        /* the column of its thread in its sprite */
@@ -770,7 +844,7 @@ static int title_changed(ps_screen *screen, const ps_game *game)
 /* the plant that grows from the bed when a level is won */
 static void draw_bloom(ps_screen *screen, const ps_game *game)
 {
-    int ground = unit_y(PS_PLOT_TOP + 64);
+    int ground = unit_y(PS_SPARK_GROUND);
     const ps_art *bud = &ps_pictures[PIC_BUD];
     const ps_art *art;
     int x, rows;
@@ -1385,7 +1459,10 @@ void ps_render(ps_screen *screen, const ps_game *game)
     draw_bloom(screen, game);
     if (game->has_player && game->player_visible)
         draw_sprite(screen, game->player_sprite % SPRITE_COUNT,
-                    game->player_x, game->player_y);
+                    game->player_x, game->player_y,
+                    game->player_soil ? unit_y(game->player_soil)
+                    : PS_SCREEN_HEIGHT);
+    draw_sparks(screen, game);
     draw_messages(screen, game);
     merge_dirty(screen);
 }

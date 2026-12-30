@@ -9,6 +9,7 @@ of the Minimal 64x4. Here the core is a library on this computer, so
 they are exact and take no time.
 """
 
+import math
 import os
 import re
 import sys
@@ -177,13 +178,13 @@ def check_levels():
     for _ in range(4):
         game.frame(count=5)
         win(game)
-        game.frame(count=120)  # the plant grows
+        game.frame(count=320)  # the seed is planted and the plant grows
         waiting = game.mode
         game.press(core.FIRE)
         seen.append((waiting, game.level, game.room_number,
                      game.motes_needed, game.mote_count, game.lives))
     win(game)
-    game.frame(count=120)
+    game.frame(count=320)
     score, best = game.score, game.get("BEST_SCORE", 1)
     game.press(core.FIRE)
     expected = [
@@ -210,6 +211,175 @@ def win(game, motes=None):
         if game.mode != core.MODE_PLAY:
             return
     raise AssertionError("the bed did not take the seed")
+
+
+def planting(level, found):
+    """Plant a seed with these motes found; return what each frame shows.
+
+    A frame is (mode, stage, seed visible, seed x, seed y, radius, angle,
+    bloom stage, sounds, changed pixels at the places of the ring, and
+    at the spot where the plant comes out, shape of the sparks, the
+    row from which the soil hides the seed).
+    """
+    game = Game(level=level)
+    game.frame(count=5)
+    for mote in found:
+        game.set("MOTE_FLAG", 1, mote)
+    win(game, len(found) if found else None)
+    bed = next(zone for zone in game.zones() if zone[0] == core.ZONE_BED)
+    screen = core.Screen()
+    frames = []
+    heard = len(game.sounds)
+    for _ in range(400):
+        screen.render(game)
+        shown, room = screen.words(), screen.words(True)
+        lit = []
+        # where the middle of each place's spark should be on the screen
+        radius = game.spark_radius * 4 / 3
+        for place in range(core.SPARK_PLACES):
+            turn = (game.spark_angle / 8192 + place / core.SPARK_PLACES)
+            x = (bed[1] * 2 + 32) * 1.28 + radius * math.sin(turn * math.tau)
+            y = 28 + (200 - 16) * 1.4 - radius * math.cos(turn * math.tau)
+            white = 0
+            for near_y in range(round(y) - 2, round(y) + 3):
+                for near_x in range(round(x) - 2, round(x) + 3):
+                    word = near_y * core.ROW_WORDS + (near_x >> 4)
+                    white += (shown[word] ^ room[word]) >> (
+                        15 - (near_x & 15)) & 1
+            lit.append(white)
+        # and at the spot where the plant comes out of the soil
+        spot_x, spot_y = round((bed[1] * 2 + 32) * 1.28), 298
+        spot = sum(
+            (shown[y * core.ROW_WORDS + (x >> 4)]
+             ^ room[y * core.ROW_WORDS + (x >> 4)]) >> (15 - (x & 15)) & 1
+            for y in range(spot_y - 3, spot_y + 4)
+            for x in range(spot_x - 3, spot_x + 4))
+        frames.append((
+            game.mode, game.plant_stage, game.player_visible,
+            game.player_x, game.player_y, game.spark_radius,
+            game.spark_angle, game.bloom_stage,
+            tuple(game.sounds[heard:]), tuple(lit), spot,
+            game.spark_shape, game.player_soil))
+        heard = len(game.sounds)
+        if game.mode == core.MODE_WAIT:
+            break
+        game.frame()
+    return game, bed, frames
+
+
+def check_planting():
+    """A seed that lands on its bed is planted before the plant grows.
+
+    It stays on the screen and glides to the middle of the bed; a ring
+    with a spark for each mote found, and a hole for each one missed,
+    grows, turns slowly, fast and slowly again, and closes while the
+    seed sinks into the soil; the chimes follow each other and the
+    phrase follows the last of them, when the plant starts to rise.
+    """
+    bad = []
+    # the chimes are as far apart as the chime in mac/sounds.r is long
+    with open(os.path.join(core.ROOT, "mac", "sounds.r")) as file:
+        number = 128 + core.SOUNDS.index("PS_SOUND_MOTE")
+        data = re.search(rf"data 'snd ' \({number},.*?\{{(.*?)\}};",
+                         file.read(), re.S)[1]
+    size = sum(len(part.replace(" ", "")) // 2
+               for part in re.findall(r'\$"([0-9A-Fa-f ]+)"', data))
+    with open(os.path.join(core.ROOT, "core", "game.c")) as file:
+        apart = int(re.search(r"#define CHIME_FRAMES (\d+)", file.read())[1])
+    # 42 bytes of headers, then 11127 samples a second
+    length = (size - 42) / 11127.27 * core.FRAMES_PER_SECOND
+    if not apart - 0.5 <= length <= apart + 0.05:
+        bad.append(("chime", apart, length))
+    missed = {2, 5, 9, 10, 14, 17}
+    found = [mote for mote in range(18) if mote not in missed]
+    chime = core.SOUNDS.index("PS_SOUND_MOTE") | core.SOUND_AFTER
+    for level, motes, phrase in ((0, found, "PS_SOUND_ROOTED"),
+                                 (4, [], "PS_SOUND_WON")):
+        game, bed, frames = planting(level, motes)
+        name = f"level {level + 1}"
+        modes = [frame[0] for frame in frames]
+        planted = [f for f in frames if f[0] == core.MODE_PLANT]
+        if (modes[0] != core.MODE_PLANT or modes[-1] != core.MODE_WAIT
+                or core.MODE_BLOOM not in modes):
+            bad.append((name, "modes", sorted(set(modes))))
+            continue
+        # the seed stays, and nothing is said at the landing
+        if not frames[0][2] or frames[0][8]:
+            bad.append((name, "at the landing", frames[0][2], frames[0][8]))
+        # it takes 4.5 to 6.5 seconds
+        if not 135 <= len(planted) <= 195:
+            bad.append((name, "frames of planting", len(planted)))
+        # the seed is at the bed's middle when the ring starts, and it
+        # never moved up or down on the way
+        turning = [f for f in planted if f[1] == core.PLANT_TURN]
+        middle = bed[1] * 2 + 20
+        if turning[0][3] != middle or turning[0][4] != frames[0][4]:
+            bad.append((name, "seed at the ring's start", turning[0][3:5],
+                        middle))
+        # the ring grows to 30 units and turns slowly, fast, slowly
+        steps = [(b[6] - a[6]) % 8192 for a, b in zip(turning, turning[1:])]
+        third = len(steps) // 3
+        slow, fast, late = (sum(part) / len(part) for part in (
+            steps[2:8], steps[third:2 * third], steps[-8:-2]))
+        if max(f[5] for f in turning) != 30 or not slow < fast > late:
+            bad.append((name, "ring", max(f[5] for f in turning),
+                        slow, fast, late))
+        # a spark for each mote found, a hole for each one missed
+        whole = next(f for f in turning if f[5] == 30)
+        expected = set(motes) if motes else set(range(18))
+        lit = {place for place in range(18) if whole[9][place]}
+        if lit != expected:
+            bad.append((name, "sparks", sorted(lit)))
+        # the seed sinks while the ring closes, down into the soil
+        closing = [f for f in planted if f[1] == core.PLANT_CLOSE]
+        sunk = closing[-1][4] - closing[0][4]
+        if (not all(a[4] <= b[4] and a[5] >= b[5]
+                    for a, b in zip(closing, closing[1:]))
+                or closing[-1][4] not in (207, 208)
+                or game.player_visible):
+            bad.append((name, "sinking", sunk, game.player_visible))
+        # the soil hides the seed's foot from the landing on, so that
+        # nothing of it vanishes when it starts to sink
+        if {f[12] for f in planted if f[2]} != {209}:
+            bad.append((name, "soil", sorted({f[12] for f in planted})))
+        # the sparks grow through their sizes as the ring opens, and
+        # shrink through them as it closes
+        shapes = [f[11] for f in closing]
+        opening = [f[11] for f in turning[1:]]
+        if (opening != sorted(opening, reverse=True)
+                or set(opening) != {0, 1, 2}
+                or any(f[11] for f in turning if f[5] == 30)
+                or shapes != sorted(shapes)
+                or set(shapes) != {0, 1, 2}
+                or any(f[11] != 3 for f in planted
+                       if f[1] == core.PLANT_FADE)):
+            bad.append((name, "shapes", shapes))
+        # the sparks meet and fade where the plant will come out
+        fading = [f for f in planted if f[1] == core.PLANT_FADE]
+        if not fading or not all(f[10] for f in fading):
+            bad.append((name, "fading", [f[10] for f in fading]))
+        # the sparks are gone before the plant, which then grows
+        growing = [f for f in frames if f[0] == core.MODE_BLOOM]
+        if (any(f[7] for f in planted) or any(f[1] for f in growing)
+                or any(sum(f[9]) for f in growing[:1])
+                or growing[-1][7] == 0):
+            bad.append((name, "plant", [f[7] for f in growing][-3:]))
+        # chimes back to back while the ring is out, then the phrase,
+        # when the plant starts, and not before the last chime is over
+        sounds = [(index, sound) for index, frame in enumerate(frames)
+                  for sound in frame[8]]
+        chimes = [index for index, sound in sounds if sound == chime]
+        last = sounds[-1] if sounds else (0, 0)
+        spoken = core.SOUNDS.index(phrase) | core.SOUND_AFTER
+        gaps = {b - a for a, b in zip(chimes, chimes[1:])}
+        if (len(chimes) < 10 or gaps != {9}
+                or [sound for _, sound in sounds[:-1]] != [chime] * len(chimes)
+                or last != (len(planted), spoken)
+                or last[0] < chimes[-1] + 9
+                or chimes[0] != frames.index(turning[0]) + 1):
+            bad.append((name, "sounds", len(planted),
+                        frames.index(turning[0]), sounds))
+    return not bad, bad
 
 
 def check_extra_seed():
@@ -994,6 +1164,7 @@ CHECKS = {
     "gameover": check_gameover,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "planting": check_planting,
     "extra_seed": check_extra_seed,
     "level_select": check_level_select,
     "monster_speed": check_monster_speed,

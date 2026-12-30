@@ -148,6 +148,7 @@ enum {
     PS_MODE_PLAY,
     PS_MODE_LOSING,     /* the seed withers, then starts again */
     PS_MODE_PAUSED,
+    PS_MODE_PLANT,      /* the seed is planted: sparks, then it sinks */
     PS_MODE_BLOOM,      /* a plant grows from the bed */
     PS_MODE_WAIT        /* a message, until fire or escape */
 };
@@ -165,6 +166,31 @@ enum {
 /* Stages of the plant that grows when a level is won. */
 enum { PS_BLOOM_NONE, PS_BLOOM_BUD, PS_BLOOM_OPENING, PS_BLOOM_OPEN };
 
+/* how the seed is planted, stage by stage */
+enum {
+    PS_PLANT_NONE,
+    PS_PLANT_GLIDE,     /* the seed moves to the middle of the bed */
+    PS_PLANT_TURN,      /* a ring of sparks spirals out and turns */
+    PS_PLANT_CLOSE,     /* the ring draws together, the seed sinks */
+    PS_PLANT_FADE       /* the sparks fade where they met */
+};
+
+/*
+ * The ring has a place for each mote of a level, evenly spaced. One
+ * step of the ring is a 32nd of a turn; its angle counts 256 to a step.
+ */
+#define PS_SPARK_PLACES 18
+#define PS_SPARK_TURN (32 * 256)
+#define PS_SPARK_SHAPES 4       /* three sizes, then the one that fades */
+#define PS_SPARK_Y 200          /* the middle of the ring, in units */
+#define PS_SPARK_RING 30        /* its widest radius */
+/* the surface of the soil in a bed, 5 units below its top: the seed
+   goes in here, the ring closes here, the plant comes out here */
+#define PS_SPARK_GROUND 209
+
+/* a sound with this bit waits for what is playing instead of cutting it */
+#define PS_SOUND_AFTER 0x80
+
 #define PS_MAX_OBJECTS 16
 #define PS_MAX_ZONES 64
 #define PS_MAX_DECALS 16
@@ -172,7 +198,7 @@ enum { PS_BLOOM_NONE, PS_BLOOM_BUD, PS_BLOOM_OPENING, PS_BLOOM_OPEN };
 #define PS_MOTE_FLAGS 32
 #define PS_ROOMS_PER_LEVEL 12
 #define PS_DIFFICULTIES 3
-#define PS_PLOT_TOP 142         /* top of the plant's plot above a bed */
+#define PS_PLOT_TOP 145         /* top of the plant's plot above a bed */
 
 typedef struct {
     unsigned char type;         /* PS_OBJECT_... */
@@ -305,6 +331,20 @@ typedef struct {
     /* the plant at the end of a level */
     unsigned char bloom_stage;
     short bloom_rows;
+
+    /* the planting before it */
+    unsigned char plant_stage;
+    unsigned char plant_phrase;     /* said when the plant rises */
+    unsigned char spark_shape;      /* 0 the largest, smaller as they close */
+    unsigned char player_soil;      /* the seed is hidden from this y on */
+    short plant_steps;              /* steps left of the stage */
+    short plant_timer;
+    short chime_wait;               /* frames until the next chime */
+    long plant_clock;               /* of the step, 256 to a unit of time */
+    long plant_y;                   /* the seed's, before it sinks */
+    long spark_radius;              /* fixed point, in units */
+    unsigned short spark_angle;     /* 0 to PS_SPARK_TURN - 1 */
+    unsigned long spark_places;     /* bit n: mote n has a spark */
 
     /* input */
     unsigned char input_held;

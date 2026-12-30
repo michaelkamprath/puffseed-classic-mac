@@ -60,6 +60,12 @@ enum {
     F_BLOOM_STAGE,
     F_BLOOM_ROWS,
     F_HIDE_OBJECTS,
+    F_PLANT_STAGE,
+    F_SPARK_SHAPE,
+    F_SPARK_RADIUS,     /* in units */
+    F_SPARK_ANGLE,
+    F_SPARK_PLACES,
+    F_PLAYER_SOIL,
     F_SOUND_COUNT,
     F_SOUND,            /* index: sound of this frame */
     F_COUNT
