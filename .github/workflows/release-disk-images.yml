@@ -16,7 +16,7 @@ jobs:
     steps:
       # A release event checks out the release's tag
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # The title screen shows the version, so it has to be the tag
       - name: Check the version
@@ -30,7 +30,7 @@ jobs:
           fi
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -49,7 +49,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Build the application and the disk images
         shell: bash
@@ -74,7 +74,7 @@ jobs:
           cp build/mac/Puffseed.bin "dist/Puffseed.${version}.bin"
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           fail_on_unmatched_files: true
           files: dist/*
