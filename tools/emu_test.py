@@ -35,6 +35,9 @@ RETRO68 = os.environ.get(
 #   "finder"   the application takes the Finder's place and name, which
 #              suits a System 6 floppy with little free space
 #   "startup"  it goes into the Startup Items folder of System 7
+# "ram" is the machine's memory, where MAME's own choice is too little.
+# A setup with "compact" False is not a compact Macintosh: the checks
+# that compare pictures of the game leave it out.
 SETUPS = {
     "classic2-system6": {
         "machine": "macclas2",
@@ -54,6 +57,24 @@ SETUPS = {
         "system": "system/sys71/System 7.1.utm/Data/macos71_Install.img",
         "launch": "startup",
         "ready": 72,
+        "keys": {"left": "Left Arrow", "right": "Right Arrow"},
+        "tap": 0.02,
+    },
+    # A whole Mac OS 8.1, as its installer makes it for this model. The
+    # System 7.1 disk above is a minimal installation without the Apple
+    # Event Manager (its System file has no PACK 8, and every call
+    # answers -108) and without AppleScript, so what needs Apple events
+    # runs here. "ready" is when Script Editor has opened a script
+    # that is a startup item beside the game.
+    "quadra800-macos81": {
+        "machine": "macqd800",
+        "media": "-hard",
+        "extension": ".hd",
+        "system": "system/macos81/macos81-quadra800.hd",
+        "launch": "startup",
+        "ready": 110,
+        "ram": "32M",
+        "compact": False,
         "keys": {"left": "Left Arrow", "right": "Right Arrow"},
         "tap": 0.02,
     },
@@ -132,8 +153,13 @@ def hfs(tool, *arguments):
                    check=True, stdout=subprocess.DEVNULL)
 
 
-def prepare_disk(setup, folder, install=True):
-    """Copy the system disk and install the application on the copy."""
+def prepare_disk(setup, folder, install=True, extras=()):
+    """Copy the system disk and install the application on the copy.
+
+    extras are more files for the Startup Items folder: applications
+    as MacBinary files, and AppleScripts as text (.applescript), which
+    Script Editor opens.
+    """
     source = os.path.join(EMULATION, setup["system"])
     if not os.path.exists(source):
         sys.exit("System disk not found: " + source)
@@ -150,8 +176,16 @@ def prepare_disk(setup, folder, install=True):
                     capture_output=True)    # not every disk has them all
             hfs("hcopy", "-m", APPLICATION, ":System Folder:Finder")
         else:
-            hfs("hcopy", "-m", APPLICATION,
-                ":System Folder:Startup Items:")
+            items = ":System Folder:Startup Items:"
+            hfs("hcopy", "-m", APPLICATION, items)
+            for file in extras:
+                name, kind = os.path.splitext(os.path.basename(file))
+                if kind == ".applescript":
+                    hfs("hcopy", "-t", file, items + name)
+                    hfs("hattrib", "-t", "TEXT", "-c", "ToyS",
+                        items + name)
+                else:
+                    hfs("hcopy", "-m", file, items)
     finally:
         hfs("humount")
     return disk
@@ -179,7 +213,8 @@ def loud_seconds(path):
 
 
 def run_setup(name, shots, holds=(), seconds=None, sound=False,
-              floppy=None, floppy_at=None, floppy_locked=False):
+              floppy=None, floppy_at=None, floppy_locked=False,
+              extras=()):
     """Run a setup; return the paths of the pictures, in time order.
 
     shots are times, holds are (start, end, key). With sound, what the
@@ -188,7 +223,8 @@ def run_setup(name, shots, holds=(), seconds=None, sound=False,
     into its Finder, and a copy of that disk is put into the drive at
     floppy_at, or else at the setup's "ready" time: the way a game is
     run from a disk image. A locked floppy is write-protected. For setups that start from a hard
-    disk.
+    disk. extras are more files to open after the game, for setups
+    that use the Startup Items folder; see prepare_disk.
     """
     setup = SETUPS[name]
     if not os.path.exists(APPLICATION):
@@ -199,7 +235,10 @@ def run_setup(name, shots, holds=(), seconds=None, sound=False,
     folder = os.path.join(OUTPUT, name)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    disk = prepare_disk(setup, folder, install=floppy is None)
+    if extras and setup["launch"] != "startup":
+        sys.exit(name + " has no Startup Items folder for " + extras[0])
+    disk = prepare_disk(setup, folder, install=floppy is None,
+                        extras=extras)
     if floppy:
         if setup["media"] != "-hard":
             sys.exit(name + " starts from its floppy drive itself")
@@ -236,6 +275,8 @@ def run_setup(name, shots, holds=(), seconds=None, sound=False,
         "-nvram_directory", os.path.join(folder, "nvram"),
         "-cfg_directory", os.path.join(folder, "cfg"),
     ]
+    if "ram" in setup:
+        command += ["-ramsize", setup["ram"]]
     if sound:
         command += ["-wavwrite", os.path.join(folder, "sound.wav")]
     else:
@@ -278,6 +319,11 @@ def main():
                              "the application from the system disk")
     parser.add_argument("--floppy-locked", action="store_true",
                         help="write-protect that floppy")
+    parser.add_argument("--extra", action="append", default=[],
+                        metavar="FILE",
+                        help="open this too, after the game: an "
+                             "application (.bin) or an AppleScript as "
+                             "text (.applescript), for Script Editor")
     parser.add_argument("--floppy-at", type=float, metavar="SECONDS",
                         help="when to put that floppy into the drive "
                              "(default: when the setup is ready)")
@@ -285,7 +331,7 @@ def main():
     for path in run_setup(arguments.setup, arguments.shot, arguments.hold,
                           arguments.seconds, arguments.sound,
                           arguments.floppy, arguments.floppy_at,
-                          arguments.floppy_locked):
+                          arguments.floppy_locked, arguments.extra):
         print(path)
     if arguments.sound:
         path = os.path.join(OUTPUT, arguments.setup, "sound.wav")

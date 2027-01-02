@@ -28,10 +28,22 @@ Before the setups, without an emulator:
   icons    the application file must hold every icon of mac/icon.r as
            it is there now. The build once kept the old ones, because
            it did not see that the file had changed
+  size     the application's SIZE resource must say that it takes
+           high-level events, and that it can work in the background.
+           Without the first, System 7 gives it no Apple events, and no
+           other program can tell it to quit; without the second, it
+           gets them only when it is in front again
   icon     System 7 starts into its Finder, the 1.44 MB disk image is
            put into the drive and opened: the application must show the
            icon of mac/icon.r. Once with the disk as it is and once
            with it write-protected
+  apple_quit  Mac OS 8.1 on a Quadra 800 starts the game and opens
+           tests/quit_puffseed.applescript in Script Editor, in front
+           of the game; Command-R runs it. The script tells the game to
+           quit, with the Apple event that the Finder sends at Shut
+           Down. The game must be there before and gone after. The
+           System 7.1 disk cannot do this: it is a minimal installation
+           without the Apple Event Manager
 
 An emulator cannot replace the real machine. These checks show that
 the application starts and draws under a real ROM and System, not how
@@ -279,6 +291,26 @@ def check_icons():
     return failures
 
 
+# in the first word of a SIZE resource
+SIZE_FLAGS = {
+    0x0040: "isHighLevelEventAware: System 7 sends the game no Apple "
+            "events",
+    0x1000: "canBackground: an Apple event waits until the game is in "
+            "front, and who sent it gives up",
+}
+
+
+def check_size():
+    """The application must ask for Apple events, also in the background."""
+    size = resources(emu_test.APPLICATION).get(("SIZE", -1))
+    if size is None:
+        return ["size: the application has no SIZE resource -1"]
+    flags = struct.unpack(">H", size[:2])[0]
+    return ["size: the flags are %04x, without %04x, %s"
+            % (flags, flag, why)
+            for flag, why in SIZE_FLAGS.items() if not flags & flag]
+
+
 FINDER_SETUP = "classic2-system7"
 DISK_IMAGE = os.path.join(os.path.dirname(HERE), "build",
                           "Puffseed-1440k.dsk")
@@ -337,12 +369,68 @@ def check_icon():
     return failures
 
 
+EVENT_SETUP = "quadra800-macos81"
+QUIT_SCRIPT = os.path.join(HERE, "quit_puffseed.applescript")
+
+
+def check_apple_quit():
+    """An AppleScript that tells the game to quit must end it.
+
+    Script Editor stays in front, so the game gets the event in the
+    background, as it gets the Finder's. A game that does not answer
+    leaves the script waiting, and its window stays. The game's window
+    is mostly black on a screen that is not; it is looked for in the
+    middle of the screen.
+    """
+    setup = emu_test.SETUPS[EVENT_SETUP]
+    if not os.path.exists(os.path.join(emu_test.EMULATION,
+                                       setup["system"])):
+        return ["apple_quit: not run, the system disk %s is missing"
+                % setup["system"]]
+    ready = setup["ready"]
+    holds = [(ready + 4, ready + 6, "Command"),
+             (ready + 4.5, ready + 5, "r  R")]
+    paths = emu_test.run_setup(EVENT_SETUP, [ready + 2, ready + 30],
+                               holds, extras=[QUIT_SCRIPT])
+    kept = []
+    for path, name in zip(paths, ("apple-quit-before.png",
+                                  "apple-quit-after.png")):
+        # the next run empties the folder
+        kept.append(os.path.join(
+            os.path.dirname(os.path.dirname(path)), name))
+        os.replace(path, kept[-1])
+    # the copy of the system disk is over a gigabyte
+    os.remove(os.path.join(emu_test.OUTPUT, EVENT_SETUP,
+                           "boot" + setup["extension"]))
+    before, after = (black_share(read_png(path)) for path in kept)
+    failures = []
+    if before < 0.5:
+        failures.append("apple_quit: the game did not start; look at "
+                        + kept[0])
+    if after > 0.5:
+        failures.append("apple_quit: the game is still there after the "
+                        "script told it to quit; look at " + kept[1])
+    return failures
+
+
+def black_share(picture):
+    """Return how much of the middle of a picture is black."""
+    rows = picture[len(picture) // 4:len(picture) * 3 // 4]
+    width = len(rows[0])
+    middle = [row[width // 4:width * 3 // 4] for row in rows]
+    return 1 - sum(sum(row) for row in middle) / (
+        len(middle) * len(middle[0]))
+
+
 def main():
-    names = sys.argv[1:] or sorted(emu_test.SETUPS)
+    names = sys.argv[1:] or sorted(
+        name for name, setup in emu_test.SETUPS.items()
+        if setup.get("compact", True))
     failed = 0
     if not sys.argv[1:]:
         for name, check in (("flags", check_flags), ("icons", check_icons),
-                            ("icon", check_icon)):
+                            ("size", check_size), ("icon", check_icon),
+                            ("apple_quit", check_apple_quit)):
             failures = check()
             print(f"{'FAIL' if failures else 'PASS'} {name}"
                   + "".join("\n  " + failure for failure in failures))

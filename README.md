@@ -28,7 +28,7 @@ To build the game yourself instead, see [Build](#build).
 
 ## Status
 
-**Version 0.2.1.** Five levels, the last one a boss fight, three difficulties, scoring with a best score for each difficulty, speech and sound effects. More levels, boss fights and mechanics are planned.
+**Version 0.2.2a**, which is the state of `main` and not a release; the latest release is 0.2.1. Five levels, the last one a boss fight, three difficulties, scoring with a best score for each difficulty, speech and sound effects. More levels, boss fights and mechanics are planned.
 
 ## Controls
 
@@ -88,12 +88,12 @@ The graphics (`core/art.c`, `mac/icon.r`) and the sounds (`mac/sounds.r`) are ge
 - `tests/checks.py`: every wall and opening of every room, blocks at a room's entrance that would trap the seed, room data that reaches out of its room, the moths, the boss, the planting of the seed, the level select and more; that the picture never keeps a stray pixel, in every room and through whole games; and that every changed pixel is reported for copying to the screen.
 - `tests/playbot.py`, a bot that plays whole games with the keys only, along a route through each room. It does not win every game. `make rates` prints how many of 24 games it wins on each difficulty; judge a change to the game by that, not by one game. It wins 5 and 2 whole games on easy and normal, and 21, 21, 20, 14 and 24 single levels on hard.
 
-`make emu-test` runs the real application in [MAME](https://www.mamedev.org)'s emulated Macintosh Classic II, under System 6.0.8L and System 7.1, and Macintosh Plus, under System 6.0.8. It compares the title screen with the renderer's, taps Space three times very briefly and counts the puffs (no key press may be lost), and looks for stray pixels in the first room. MAME runs without a window and several times faster than the real machines. Before that it checks that the application file carries the Finder's flags for its icon, and that the Finder of System 7.1 shows the game's icon when the disk image is put into the drive and opened, both as it is and write-protected.
+`make emu-test` runs the real application in [MAME](https://www.mamedev.org)'s emulated Macintosh Classic II, under System 6.0.8L and System 7.1, and Macintosh Plus, under System 6.0.8. It compares the title screen with the renderer's, taps Space three times very briefly and counts the puffs (no key press may be lost), and looks for stray pixels in the first room. MAME runs without a window and several times faster than the real machines. Before that it checks that the application file carries the Finder's flags for its icon, that it asks System 7 for Apple events, also in the background (two flags in its `SIZE` resource), and that the Finder of System 7.1 shows the game's icon when the disk image is put into the drive and opened, both as it is and write-protected. Last, Mac OS 8.1 on an emulated Quadra 800 starts the game and runs the AppleScript `tests/quit_puffseed.applescript` in Script Editor, which tells the game to quit with the Apple event that the Finder sends at Shut Down: the game must quit. That runs on the Quadra because the System 7.1 disk used here has neither the Apple Event Manager nor AppleScript.
 
 It needs `brew install mame` and files that are not part of this repository, in the folder named by `MAC_EMULATION` in `local.mk`:
 
-- `roms/`: the MAME ROM sets `macclas2`, `egret`, `macplus` and `mackbd_m0110a`.
-- `system/`: disk images of System 6.0.8L (1.44 MB), System 6.0.8 (800K) and a System 7.1 hard disk. `SETUPS` in `tools/emu_test.py` names the files it expects.
+- `roms/`: the MAME ROM sets `macclas2`, `egret`, `macplus`, `mackbd_m0110a` and `macqd800`.
+- `system/`: disk images of System 6.0.8L (1.44 MB), System 6.0.8 (800K), a System 7.1 hard disk and a hard disk with Mac OS 8.1 installed for a Quadra 800. `SETUPS` in `tools/emu_test.py` names the files it expects.
 
 `tools/emu_test.py` runs one setup with keys and pictures of your choice, and with `--sound` it records what the Mac plays as a WAV file. `make shots` writes pictures of every room as the renderer draws them.
 

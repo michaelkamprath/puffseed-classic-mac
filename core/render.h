@@ -15,7 +15,7 @@
 
 #include "puffseed.h"
 
-#define PS_VERSION_TEXT "V0.2.1"
+#define PS_VERSION_TEXT "V0.2.2A"
 
 #define PS_SCREEN_WIDTH 512
 #define PS_SCREEN_HEIGHT 342

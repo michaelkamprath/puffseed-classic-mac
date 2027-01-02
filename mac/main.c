@@ -13,6 +13,9 @@
  *
  * Sound: started and never waited for.
  *
+ * Apple events: under System 7 another program, such as the Finder at
+ * Shut Down, tells the game to quit with one. System 6 has none.
+ *
  * Time: a frame is two ticks, 1/30 second. If the machine is too slow
  * to draw them all, the game still runs at its speed and draws fewer.
  */
@@ -32,6 +35,7 @@
 #include <Sound.h>
 #include <Devices.h>
 #include <Gestalt.h>
+#include <AppleEvents.h>
 
 #include "../core/puffseed.h"
 #include "../core/render.h"
@@ -50,6 +54,7 @@
 #define SUSPEND_RESUME_MESSAGE 1        /* in the top byte of an osEvt */
 #define RESUME_FLAG 1
 #define TOOLBOX_TRAP 1                  /* a trap type */
+#define APPLE_EVENTS_PRESENT_BIT 0      /* of gestaltAppleEventsAttr */
 
 enum { MENU_APPLE = 128, MENU_GAME = 129 };
 enum { ITEM_ABOUT = 1 };
@@ -116,6 +121,7 @@ static Boolean cursor_hidden;
 static Boolean in_foreground = true;
 static Boolean has_wait_next_event;
 static Boolean has_gestalt;
+static Boolean has_apple_events;         /* System 7 */
 static Boolean saver_was_asleep;
 static Boolean running = true;
 
@@ -702,6 +708,60 @@ static void set_foreground(Boolean foreground)
     set_cursor_hidden(false);
 }
 
+/*
+ * The four Apple events that System 7 requires. The game has no
+ * documents, so it opens and prints none. Quitting only ends the main
+ * loop, as the menu's Quit does: the way out of main saves the
+ * preferences, closes the sound and gives the menu bar back. The event
+ * comes while the game is in the background, where no frame runs, so
+ * it cannot go through the game's own quit flag.
+ */
+static pascal OSErr open_application_event(const AppleEvent *event,
+                                           AppleEvent *reply,
+                                           int32_t refcon)
+{
+    return noErr;
+}
+
+static pascal OSErr document_event(const AppleEvent *event,
+                                   AppleEvent *reply, int32_t refcon)
+{
+    return errAEEventNotHandled;
+}
+
+static pascal OSErr quit_application_event(const AppleEvent *event,
+                                           AppleEvent *reply,
+                                           int32_t refcon)
+{
+    running = false;
+    return noErr;
+}
+
+/*
+ * Every call of the Apple Event Manager is behind has_apple_events:
+ * under System 6 it is an unimplemented trap.
+ */
+static void install_apple_events(void)
+{
+    long attributes;
+
+    if (!has_gestalt
+            || Gestalt(gestaltAppleEventsAttr, &attributes) != noErr
+            || !(attributes & (1L << APPLE_EVENTS_PRESENT_BIT)))
+        return;
+    has_apple_events = true;
+    AEInstallEventHandler(kCoreEventClass, kAEOpenApplication,
+                          NewAEEventHandlerUPP(open_application_event),
+                          0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments,
+                          NewAEEventHandlerUPP(document_event), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEPrintDocuments,
+                          NewAEEventHandlerUPP(document_event), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEQuitApplication,
+                          NewAEEventHandlerUPP(quit_application_event),
+                          0, false);
+}
+
 static void handle_event(EventRecord *event)
 {
     WindowPtr window;
@@ -737,6 +797,10 @@ static void handle_event(EventRecord *event)
     case osEvt:
         if (((event->message >> 24) & 0xFF) == SUSPEND_RESUME_MESSAGE)
             set_foreground((event->message & RESUME_FLAG) != 0);
+        break;
+    case kHighLevelEvent:
+        if (has_apple_events)
+            AEProcessAppleEvent(event);
         break;
     default:
         break;
@@ -844,6 +908,7 @@ int main(void)
     ps_start(game);
     ps_screen_start(screen);
     load_preferences();
+    install_apple_events();
     menu_bar_height = LOW_MEM_MBAR_HEIGHT;
     open_menus();
     open_sound();

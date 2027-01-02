@@ -7,23 +7,25 @@
 
 /* The version: keep it the same as PS_VERSION_TEXT in core/render.h. */
 resource 'vers' (1) {
-    0x00, 0x21, development, 0x00,
+    0x00, 0x22, alpha, 0x00,
     verUS,
-    "0.2.1",
-    "0.2.1, Copyright 2026 Michael Kamprath"
+    "0.2.2a",
+    "0.2.2a, Copyright 2026 Michael Kamprath"
 };
 
 resource 'SIZE' (-1) {
     reserved,
     acceptSuspendResumeEvents,
     reserved,
-    cannotBackground,
+    /* without this an Apple event waits until the game is in front */
+    canBackground,
     doesActivateOnFGSwitch,
     backgroundAndForeground,
     dontGetFrontClicks,
     ignoreChildDiedEvents,
     is32BitCompatible,
-    notHighLevelEventAware,
+    /* for the Apple events of System 7: another program can quit it */
+    isHighLevelEventAware,
     onlyLocalHLEvents,
     notStationeryAware,
     dontUseTextEditServices,
@@ -75,7 +77,7 @@ resource 'DITL' (128) {
 
         { 12, 20, 156, 450 },
         StaticText { disabled,
-            "Puffseed v0.2.1 for the Macintosh\r"
+            "Puffseed v0.2.2a for the Macintosh\r"
             "Copyright 2026 Michael Kamprath\r\r"
             "Ride the steam, gather the motes of light, and plant "
             "the seed in the bed.\r\r"

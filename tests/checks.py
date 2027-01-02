@@ -1404,15 +1404,22 @@ def check_title_picture():
 
 
 def check_version():
-    """The title, the version resource and the About box must agree."""
+    """The title, the version resource and the About box must agree.
+
+    A letter may follow the numbers, as in 0.2.2a for what is not
+    released yet. The title's font has capital letters only.
+    """
     with open(os.path.join(core.ROOT, "core", "render.h")) as file:
-        title = re.search(r'PS_VERSION_TEXT "V([\d.]+)"', file.read())[1]
+        title = re.search(r'PS_VERSION_TEXT "V([\d.]+[A-Z]?)"',
+                          file.read())[1].lower()
     with open(os.path.join(core.ROOT, "mac", "puffseed.r")) as file:
         resources = file.read()
-    short = re.search(r"verUS,\s+\"([\d.]+)\"", resources)[1]
-    long = re.search(r'"([\d.]+), Copyright', resources)[1]
-    about = re.search(r'"Puffseed v([\d.]+) for', resources)[1]
-    major, minor, patch = (int(part) for part in title.split("."))
+    short = re.search(r"verUS,\s+\"([\d.]+[a-z]?)\"", resources)[1]
+    long = re.search(r'"([\d.]+[a-z]?), Copyright', resources)[1]
+    about = re.search(r'"Puffseed v([\d.]+[a-z]?) for', resources)[1]
+    major, minor, patch = (
+        int(part) for part in title.rstrip("abcdefghijklmnopqrstuvwxyz")
+        .split("."))
     numbers = re.search(
         r"'vers' \(1\) \{\s+0x(\w\w), 0x(\w)(\w),", resources)
     coded = tuple(int(digit, 16) for digit in numbers.groups())
